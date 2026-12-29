@@ -166,6 +166,20 @@ test('an assignment from another tab is not replaced unseen', async ({ context }
   await b.evaluate(() => easy.custom())
   await use(b, 'Opgave fra fane B')
   await expect.poll(() => a.evaluate(() => d.task)).toBe('Opgave fra fane B')
+
+  // With no room to keep both, nothing is replaced and the dialog stays open.
+  await a.evaluate(() => {
+    window.realSet = Storage.prototype.setItem
+    Storage.prototype.setItem = function (key, value) {
+      if (key.startsWith('skriv9k')) throw new DOMException('full', 'QuotaExceededError')
+      return window.realSet.call(this, key, value)
+    }
+  })
+  await use(a, 'Opgave fra fane A')
+  await expect(a.locator('#ownTask')).toHaveValue('Opgave fra fane A')
+  expect(await a.evaluate(() => d.task)).toBe('Opgave fra fane B')
+
+  await a.evaluate(() => { Storage.prototype.setItem = window.realSet })
   await use(a, 'Opgave fra fane A')
   await expect(a.locator('#etask')).toHaveText('Opgave fra fane A')
   await expect(other(a)).toContainText('Opgave fra fane B')
@@ -222,6 +236,35 @@ test('the warning stays until every draft is saved', async ({ context }) => {
   await page.reload()
   await chooseType(page, reportage)
   await expect(field(page, 0)).toHaveValue('For stor')
+})
+
+test('words typed while the browser store cannot be read are saved later', async ({ context }) => {
+  const page = await openTab(context)
+  await page.evaluate(() => {
+    const get = Storage.prototype.getItem
+    window.broken = true
+    Storage.prototype.getItem = function (key) {
+      if (window.broken) throw new DOMException('blocked', 'SecurityError')
+      return get.call(this, key)
+    }
+  })
+  await field(page, 0).fill('Skrevet uden lager')
+  await page.evaluate(() => { window.broken = false })
+  await chooseType(page, debate)
+  await page.reload()
+  await chooseType(page, reportage)
+  await expect(field(page, 0)).toHaveValue('Skrevet uden lager')
+})
+
+test('the box always shows the assignment of the other version', async ({ context }) => {
+  const page = await openTab(context)
+  await page.evaluate(() => {
+    d.task = 'Opgave X'
+    save()
+    localStorage.setItem('skriv9k0', JSON.stringify([{ txt: 'Anden tekst', task: 'Opgave X' }]))
+  })
+  await page.reload()
+  await expect(other(page)).toContainText('Opgave X')
 })
 
 test('ticks in the checklist survive another tab', async ({ context }) => {
