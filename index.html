@@ -642,12 +642,16 @@ function readKey(k){const raw=localStorage.getItem(k);try{return JSON.parse(raw)
 function stored(i){const x=readKey(draftKey(i));return x&&{...blank(),...x}}
 // Drafts that exist only in this tab, because the browser would not store them.
 const unsaved=new Set
+// Versions this tab has replaced, but whose replacement is not stored yet.
+const replaced={}
 function writeDraft(i){
  unsaved.add(i)
  const x=stored(i)
+ // Another tab may have removed the put-aside version since, so it is put aside again first.
+ if(replaced[i])addOther(i,replaced[i])
  if(x&&content(x)!==baseOf(i)&&content(x)!==content(drafts[i]))keepOther(i,x)
  localStorage.setItem(draftKey(i),JSON.stringify(drafts[i]));bases[i]=content(drafts[i])
- unsaved.delete(i)
+ unsaved.delete(i);delete replaced[i]
 }
 // Takes over a newer stored draft, unless this tab has words that are not saved. True if the draft changed.
 function pull(i,ticks=true){
@@ -689,12 +693,18 @@ try{
 }catch{local=false}
 function save(){if(redrawing)return
 let changed=false
+local=true
 if(content(d)!==baseOf(idx))unsaved.add(idx)
 try{
  changed=content(d)===baseOf(idx)&&pull(idx,false)
- if(!changed&&(stored(idx)||content(d)!==content(blank())))writeDraft(idx)
- for(const i of [...unsaved])writeDraft(i)
- localStorage.setItem('skriv9last',idx);local=true
+ if(!changed&&(stored(idx)||content(d)!==content(blank())))unsaved.add(idx)
+ localStorage.setItem('skriv9last',idx)
+}catch{local=false}
+// One draft that cannot be stored must not hold the others back.
+for(const i of [...unsaved])try{
+ // A draft without changes of its own takes over a newer version instead of overwriting it.
+ if(content(drafts[i])===baseOf(i)&&pull(i))unsaved.delete(i)
+ else writeDraft(i)
 }catch{local=false}
 drawOther()
 if(changed)redraw()
@@ -704,9 +714,9 @@ function notSaved(){
  return 'Browseren kan ikke gemme'+(names.length?': '+names.join(', '):'')+'. Hent din tekst, før du lukker siden.'
 }
 // Shows what another tab wrote. It must not save: that could overwrite something even newer.
-let redrawing=false,started=false
+let redrawing=false,started=false,stale=false
 function redraw(){
- if(!started)return
+ if(!started){stale=true;return}
  const y=scrollY,id=document.activeElement?.id
  redrawing=true
  try{
@@ -738,14 +748,14 @@ function drawOther(){
 }
 // Another tab may have handled a version already, so only the one the student saw is removed.
 function removeOther(x){
- const list=others().filter(y=>!sameVersion(x,y))
- try{if(list.length)localStorage.setItem(otherKey(idx),JSON.stringify(list));else localStorage.removeItem(otherKey(idx))}catch{}
+ try{const list=(readKey(otherKey(idx))||[]).filter(y=>!sameVersion(x,y));if(list.length)localStorage.setItem(otherKey(idx),JSON.stringify(list));else localStorage.removeItem(otherKey(idx))}catch{note('Browseren kunne ikke slette den anden udgave. Prøv igen.')}
  drawOther()
 }
 function insertOther(){
  const x=shownOther
  if(!x||!others().some(y=>sameVersion(x,y)))return drawOther()
  const add=(a,b)=>[a,b].filter(v=>v.trim()).join('\n\n')
+ const before=JSON.stringify(d)
  invalidate()
  if(x.txt!==d.txt){
   if(d.free)d.txt=add(d.txt,x.txt)
@@ -754,7 +764,12 @@ function insertOther(){
  if(x.task!==d.task)d.task=add(d.task,x.task)
  d.marks={};d.checks={}
  save()
- if(!unsaved.has(idx))removeOther(x)
+ if(unsaved.has(idx)){
+  Object.assign(d,JSON.parse(before));save();redraw()
+  note('Browseren har ikke plads til at sætte den ind. Begge udgaver er her stadig.')
+  return
+ }
+ removeOther(x)
  redraw()
  note('Den anden udgave er sat ind.')
 }
@@ -1197,7 +1212,7 @@ const easy=(()=>{
   taskAtOpen=d.task
   box('Din egen opgave','<label for="ownTask">Sæt opgaven fra din lærer ind her.</label><textarea class="space" id="ownTask" rows="5">'+esc(d.task)+'</textarea><p class="quiet space">Du beholder din tekst. Du får nye råd og sætningsstartere.</p><div class="erow space">'+b('Brug opgaven','setTask(true)','ink')+b('Brug øvelsen','setTask(false)','edge')+'</div>')
  }
- function setTask(on){if(!on&&(d.task.trim()||$('ownTask').value.trim())&&!confirm('Vil du fjerne din egen opgave og bruge øvelsen? Det, du har skrevet i kladden, bliver stående.'))return;let q=on?$('ownTask').value.trim():'';if(on&&!q){$('ownTask').focus();return}if(q!==d.task){if(d.task!==taskAtOpen&&d.task.trim())try{addOther(idx,{txt:d.txt,task:d.task})}catch{note('Opgaven er ændret i en anden fane, og browseren har ikke plads til begge. Kopiér din opgave, og luk vinduet for at se den anden.');return}invalidate();d.task=q;d.checks={}}if(!has(d.txt))d.free=false;pos=0;openWriter()}
+ function setTask(on){readTabs();if(!on&&(d.task.trim()||$('ownTask').value.trim())&&!confirm('Vil du fjerne din egen opgave og bruge øvelsen? Det, du har skrevet i kladden, bliver stående.'))return;let q=on?$('ownTask').value.trim():'';if(on&&!q){$('ownTask').focus();return}if(q!==d.task){if(d.task!==taskAtOpen&&d.task.trim())try{const old={txt:d.txt,task:d.task};addOther(idx,old);replaced[idx]=old}catch{note('Opgaven er ændret i en anden fane, og browseren har ikke plads til begge. Kopiér din opgave, og luk vinduet for at se den anden.');return}invalidate();d.task=q;d.checks={}}if(!has(d.txt)){d.free=false;d.parts=['','','','']}pos=0;openWriter()}
  function switchMode(){
   if(d.free&&d.txt!==join()){
    if(!confirm('Din tekst bliver lagt i første felt. Du kan selv flytte dele til de andre trin. Vil du fortsætte?'))return
@@ -1522,7 +1537,7 @@ const easy=(()=>{
    else for(let i=0;i<4;i++)updateField(i)
  }
 
- function init(){ui();pos=resume();render();started=true}
+ function init(){ui();pos=resume();render();started=true;if(stale)render()}
  return {init,redraw,prefs,update,openWriter,printGuide,fromPart,showParts,viewPlan,jump,markPart,partInput,beginPart,undoPart,tools,outline,custom,setTask,switchMode,reset,close,go,step,classic,back,picker,search,chooseType,download,toggleHint,input,fill,revert,refresh,cancelReview,reviewNow,say,stop,pause,repeat}
 })()
 easy.init()

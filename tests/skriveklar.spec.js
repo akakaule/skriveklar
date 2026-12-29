@@ -267,6 +267,142 @@ test('the box always shows the assignment of the other version', async ({ contex
   await expect(other(page)).toContainText('Opgave X')
 })
 
+// Lets a test switch reading and writing of chosen keys off and on again.
+const control = () => {
+  const { getItem, setItem } = Storage.prototype
+  window.noRead = window.noRead || []
+  window.noWrite = []
+  Storage.prototype.getItem = function (key) {
+    if (noRead.some(start => key.startsWith(start))) throw new DOMException('blocked', 'SecurityError')
+    return getItem.call(this, key)
+  }
+  Storage.prototype.setItem = function (key, value) {
+    if (noWrite.some(start => key.startsWith(start))) throw new DOMException('full', 'QuotaExceededError')
+    return setItem.call(this, key, value)
+  }
+}
+
+test('a draft that could not be read at the start is shown before writing goes on', async ({ context }) => {
+  const page = await openTab(context)
+  await field(page, 0).fill('Tekst fra før')
+  await page.addInitScript(() => {
+    const get = Storage.prototype.getItem
+    let failures = 3
+    Storage.prototype.getItem = function (key) {
+      if (key === 'skriv9d0' && failures-- > 0) throw new DOMException('blocked', 'SecurityError')
+      return get.call(this, key)
+    }
+  })
+  await page.reload()
+  await expect(field(page, 0)).toHaveValue('Tekst fra før')
+})
+
+test('deleting one version keeps the rest when the list cannot be read', async ({ context }) => {
+  const page = await openTab(context)
+  await page.evaluate(() => localStorage.setItem('skriv9k0', JSON.stringify([{ txt: 'Udgave X', task: '' }, { txt: 'Udgave Y', task: '' }])))
+  await page.reload()
+  await page.evaluate(control)
+  await page.evaluate(() => { noRead = ['skriv9k'] })
+  page.on('dialog', dialog => dialog.accept())
+  await page.getByRole('button', { name: 'Slet den anden udgave' }).click()
+  await page.evaluate(() => { noRead = [] })
+  await page.reload()
+  await expect(other(page)).toContainText('Udgave X')
+  expect(await page.evaluate(() => others().length)).toBe(2)
+})
+
+test('a replaced assignment is kept until the new one is stored', async ({ context }) => {
+  const a = await openTab(context)
+  const b = await openTab(context)
+  await a.evaluate(control)
+  await a.evaluate(() => easy.custom())
+  await b.evaluate(() => { d.task = 'Opgave fra fane B'; save() })
+  await expect.poll(() => a.evaluate(() => d.task)).toBe('Opgave fra fane B')
+  await a.evaluate(() => { noWrite = ['skriv9d'] })
+  await a.locator('#ownTask').fill('Opgave fra fane A')
+  await a.getByRole('button', { name: 'Brug opgaven' }).click()
+  await b.getByRole('button', { name: 'Sæt den ind i min tekst' }).click()
+  await expect(other(b)).toBeHidden()
+  await a.evaluate(() => { noWrite = []; save() })
+  await a.reload()
+  await expect(a.locator('#etask')).toHaveText('Opgave fra fane A')
+  await expect(other(a)).toContainText('Opgave fra fane B')
+})
+
+test('an undone change does not bring a deleted draft back', async ({ context }) => {
+  const a = await openTab(context)
+  await field(a, 0).fill('Skal slettes')
+  const b = await openTab(context)
+  await a.evaluate(control)
+  await a.evaluate(() => { noRead = ['skriv9'] })
+  await field(a, 0).fill('Ændret')
+  await field(a, 0).fill('Skal slettes')
+  await chooseType(a, debate)
+  await b.evaluate(() => forget())
+  await a.evaluate(() => { noRead = [] })
+  await field(a, 0).fill('Et indlæg')
+  await b.reload()
+  await expect(field(b, 0)).toHaveValue('Et indlæg')
+  await chooseType(b, reportage)
+  await expect(field(b, 0)).toHaveValue('')
+})
+
+test('a sleeping tab does not replace an assignment it has not seen', async ({ context }) => {
+  const a = await openTab(context, { deaf: true })
+  const b = await openTab(context)
+  await a.evaluate(control)
+  await a.evaluate(() => { easy.custom(); noWrite = ['skriv9k'] })
+  await b.evaluate(() => { d.task = 'Opgave fra fane B'; save() })
+  await a.locator('#ownTask').fill('Opgave fra fane A')
+  await a.getByRole('button', { name: 'Brug opgaven' }).click()
+  await expect(a.locator('#ownTask')).toBeVisible()
+  await expect(a.locator('#ownTask')).toHaveValue('Opgave fra fane A')
+  await expect(a.locator('#notice')).toContainText('ikke plads til begge')
+})
+
+test('one draft that cannot be saved does not hold the others back', async ({ context }) => {
+  const page = await openTab(context)
+  await page.evaluate(control)
+  await page.evaluate(() => { noWrite = ['skriv9d'] })
+  await field(page, 0).fill('Reportagen')
+  await chooseType(page, debate)
+  await field(page, 0).fill('Indlægget')
+  await chooseType(page, 1)
+  await page.evaluate(() => { noWrite = ['skriv9d0'] })
+  await field(page, 0).fill('Nyheden')
+  await expect(page.locator('#estate')).toContainText('kan ikke gemme: Reportage.')
+  await page.reload()
+  await chooseType(page, debate)
+  await expect(field(page, 0)).toHaveValue('Indlægget')
+})
+
+test('inserting the other version again after a failed save adds it once', async ({ context }) => {
+  const page = await openTab(context)
+  await field(page, 0).fill('Min tekst')
+  await page.evaluate(() => localStorage.setItem('skriv9k0', JSON.stringify([{ txt: 'Den anden tekst', task: '' }])))
+  await page.reload()
+  await page.evaluate(control)
+  await page.evaluate(() => { noWrite = ['skriv9d'] })
+  const insert = page.getByRole('button', { name: 'Sæt den ind i min tekst' })
+  await insert.click()
+  await expect(page.locator('#notice')).toContainText('ikke plads')
+  await page.evaluate(() => { noWrite = [] })
+  await insert.click()
+  await expect(other(page)).toBeHidden()
+  await page.reload()
+  await expect(field(page, 0)).toHaveValue('Min tekst')
+  await expect(field(page, 3)).toHaveValue('Den anden tekst')
+})
+
+test('erased text stays away when the assignment changes', async ({ context }) => {
+  const page = await openTab(context)
+  await field(page, 0).fill('Gammel tekst')
+  await page.evaluate(() => { d.free = true; d.txt = ''; save(); easy.custom() })
+  await page.locator('#ownTask').fill('Ny opgave')
+  await page.getByRole('button', { name: 'Brug opgaven' }).click()
+  expect(await page.evaluate(() => d.parts.join(''))).toBe('')
+})
+
 test('ticks in the checklist survive another tab', async ({ context }) => {
   const a = await openTab(context)
   await field(a, 0).fill('En tekst')
