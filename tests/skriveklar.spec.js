@@ -91,7 +91,9 @@ test('looking around in an old tab does not bring old text back', async ({ conte
   const a = await openTab(context, { deaf: true })
   const b = await openTab(context)
   await field(b, 0).fill('Den nye tekst')
-  await a.evaluate(() => { easy.go(0); easy.go(3) })
+  await a.evaluate(() => easy.go(0))
+  await expect(a.locator('#writer')).toHaveValue('Den nye tekst')
+  await a.evaluate(() => easy.go(3))
   await expect(field(a, 0)).toHaveValue('Den nye tekst')
   await b.reload()
   await expect(field(b, 0)).toHaveValue('Den nye tekst')
@@ -110,13 +112,18 @@ test('drafts saved by the earlier version still open', async ({ context }) => {
   await expect(page.locator('#etask')).toHaveText('Lærerens opgave')
   await chooseType(page, reportage)
   await expect(field(page, 0)).toHaveValue('Gammel reportage')
+  expect(await page.evaluate(() => localStorage.getItem('skriv9v1'))).toBeNull()
+  await page.reload()
+  await expect(field(page, 0)).toHaveValue('Gammel reportage')
 })
 
 test('a draft the student deletes stays deleted', async ({ context }) => {
   const page = await openTab(context)
   await field(page, 0).fill('Skal væk')
+  const old = await openTab(context, { deaf: true })
   page.on('dialog', dialog => dialog.accept())
   await page.evaluate(() => easy.reset())
+  await old.evaluate(() => easy.go(0))
   await page.reload()
   await expect(field(page, 0)).toHaveValue('')
 })
@@ -138,7 +145,94 @@ test('"Brug øvelsen" asks before it removes the own assignment', async ({ conte
   page.once('dialog', dialog => dialog.accept())
   await page.getByRole('button', { name: 'Skift opgave' }).click()
   await page.getByRole('button', { name: 'Brug øvelsen' }).click()
+  await page.reload()
   await expect(page.locator('#etask')).not.toHaveText('Lærerens opgave')
+
+  page.once('dialog', dialog => dialog.dismiss())
+  await page.evaluate(() => easy.custom())
+  await page.locator('#ownTask').fill('Ikke gemt endnu')
+  await page.getByRole('button', { name: 'Brug øvelsen' }).click()
+  await expect(page.locator('#ownTask')).toHaveValue('Ikke gemt endnu')
+})
+
+test('an assignment from another tab is not replaced unseen', async ({ context }) => {
+  const a = await openTab(context)
+  const b = await openTab(context)
+  const use = async (page, task) => {
+    await page.locator('#ownTask').fill(task)
+    await page.getByRole('button', { name: 'Brug opgaven' }).click()
+  }
+  await a.evaluate(() => easy.custom())
+  await b.evaluate(() => easy.custom())
+  await use(b, 'Opgave fra fane B')
+  await expect.poll(() => a.evaluate(() => d.task)).toBe('Opgave fra fane B')
+  await use(a, 'Opgave fra fane A')
+  await expect(a.locator('#etask')).toHaveText('Opgave fra fane A')
+  await expect(other(a)).toContainText('Opgave fra fane B')
+})
+
+test('only the version the student saw is deleted', async ({ context }) => {
+  const a = await openTab(context)
+  await a.evaluate(() => localStorage.setItem('skriv9k0', JSON.stringify([{ txt: 'Udgave X', task: '' }, { txt: 'Udgave Y', task: '' }])))
+  await a.reload()
+  await expect(other(a)).toContainText('Udgave X')
+  // Another tab removes X while this tab is still asking about it.
+  await a.evaluate(() => {
+    window.confirm = () => { localStorage.setItem('skriv9k0', JSON.stringify([{ txt: 'Udgave Y', task: '' }])); return true }
+    dropOther()
+  })
+  await expect(other(a)).toContainText('Udgave Y')
+})
+
+// Makes the browser refuse to store any value that contains the given word.
+const refuse = word => {
+  const set = Storage.prototype.setItem
+  Storage.prototype.setItem = function (key, value) {
+    if (String(value).includes(word) && !window.storeAgain) throw new DOMException('full', 'QuotaExceededError')
+    return set.call(this, key, value)
+  }
+}
+
+test('a full browser store does not hide earlier drafts', async ({ context }) => {
+  const page = await openTab(context)
+  await page.evaluate(([i, k]) => {
+    const draft = txt => ({ parts: [txt, '', '', ''], txt, task: '', free: false, marks: {}, checks: {} })
+    localStorage.clear()
+    localStorage.setItem('skriv9v1', JSON.stringify({ [i]: draft('For stor'), [k]: draft('Gammelt indlæg') }))
+    localStorage.setItem('skriv9last', k)
+  }, [reportage, debate])
+  await page.addInitScript(refuse, 'For stor')
+  await page.reload()
+  await expect(field(page, 0)).toHaveValue('Gammelt indlæg')
+  await expect(page.locator('#estate')).toContainText('kan ikke gemme: Reportage')
+  await chooseType(page, reportage)
+  await expect(field(page, 0)).toHaveValue('For stor')
+})
+
+test('the warning stays until every draft is saved', async ({ context }) => {
+  const page = await openTab(context)
+  await page.evaluate(refuse, 'For stor')
+  await field(page, 0).fill('For stor')
+  await chooseType(page, debate)
+  await field(page, 0).fill('Kort')
+  await expect(page.locator('#estate')).toContainText('kan ikke gemme: Reportage')
+  await page.evaluate(() => { window.storeAgain = true })
+  await field(page, 0).fill('Kort tekst')
+  await expect(page.locator('#estate')).toHaveText('Gemt i denne browser')
+  await page.reload()
+  await chooseType(page, reportage)
+  await expect(field(page, 0)).toHaveValue('For stor')
+})
+
+test('ticks in the checklist survive another tab', async ({ context }) => {
+  const a = await openTab(context)
+  await field(a, 0).fill('En tekst')
+  const b = await openTab(context)
+  await a.evaluate(() => { d.checks[1] = true; save() })
+  await expect.poll(() => b.evaluate(() => d.checks[1])).toBe(true)
+  await b.evaluate(() => easy.step(2))
+  await a.reload()
+  expect(await a.evaluate(() => d.checks[1])).toBe(true)
 })
 
 test('all 38 text types open in every view', async ({ context }) => {
