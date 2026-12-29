@@ -648,7 +648,7 @@ function writeDraft(i){
  unsaved.add(i)
  const x=stored(i)
  // Another tab may have removed the put-aside version since, so it is put aside again first.
- if(replaced[i])addOther(i,replaced[i])
+ if(replaced[i])keepOther(i,replaced[i])
  if(x&&content(x)!==baseOf(i)&&content(x)!==content(drafts[i]))keepOther(i,x)
  localStorage.setItem(draftKey(i),JSON.stringify(drafts[i]));bases[i]=content(drafts[i])
  unsaved.delete(i);delete replaced[i]
@@ -703,7 +703,7 @@ try{
 // One draft that cannot be stored must not hold the others back.
 for(const i of [...unsaved])try{
  // A draft without changes of its own takes over a newer version instead of overwriting it.
- if(content(drafts[i])===baseOf(i)&&pull(i))unsaved.delete(i)
+ if(content(drafts[i])===baseOf(i)&&pull(i)){unsaved.delete(i);delete replaced[i];if(i===idx)changed=true}
  else writeDraft(i)
 }catch{local=false}
 drawOther()

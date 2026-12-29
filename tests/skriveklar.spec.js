@@ -403,6 +403,46 @@ test('erased text stays away when the assignment changes', async ({ context }) =
   expect(await page.evaluate(() => d.parts.join(''))).toBe('')
 })
 
+test('a newer text taken over on the second try is also shown', async ({ context }) => {
+  const a = await openTab(context, { deaf: true })
+  const b = await openTab(context)
+  await field(b, 0).fill('Første udgave')
+  await a.reload()
+  await a.evaluate(control)
+  await a.evaluate(() => { noRead = ['skriv9d'] })
+  await field(a, 0).fill('Ændret')
+  await field(a, 0).fill('Første udgave')
+  await field(b, 0).fill('Nyeste udgave')
+  await a.evaluate(() => {
+    noRead = []
+    const get = Storage.prototype.getItem
+    let failures = 1
+    Storage.prototype.getItem = function (key) {
+      if (key === 'skriv9d0' && failures-- > 0) throw new DOMException('blocked', 'SecurityError')
+      return get.call(this, key)
+    }
+    save()
+  })
+  await expect(field(a, 0)).toHaveValue('Nyeste udgave')
+})
+
+test('an assignment put back by the student is not offered again', async ({ context }) => {
+  const a = await openTab(context)
+  const b = await openTab(context)
+  await a.evaluate(control)
+  await a.evaluate(() => easy.custom())
+  await b.evaluate(() => { d.task = 'Opgave fra fane B'; save() })
+  await expect.poll(() => a.evaluate(() => d.task)).toBe('Opgave fra fane B')
+  await a.evaluate(() => { noWrite = ['skriv9d'] })
+  for (const task of ['Opgave fra fane A', 'Opgave fra fane B']) {
+    if (!await a.locator('#ownTask').isVisible()) await a.evaluate(() => easy.custom())
+    await a.locator('#ownTask').fill(task)
+    await a.getByRole('button', { name: 'Brug opgaven' }).click()
+  }
+  await a.evaluate(() => { localStorage.removeItem('skriv9k0'); noWrite = []; save() })
+  expect(await a.evaluate(() => others())).toEqual([])
+})
+
 test('ticks in the checklist survive another tab', async ({ context }) => {
   const a = await openTab(context)
   await field(a, 0).fill('En tekst')
