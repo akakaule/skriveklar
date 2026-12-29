@@ -30,6 +30,8 @@ select{appearance:none;padding-right:42px;background:white url("data:image/svg+x
 @media(max-width:680px){.part.explained{display:block}.margin{margin-top:12px}.card{padding:17px}.prose{font-size:18px}nav{justify-content:space-between;gap:0}nav button{font-size:14px;padding:10px 0}}
 @media(max-width:375px){nav button{font-size:13px}.wrap{padding-inline:10px}.logo{font-size:18px}.logo svg{display:none}header button{padding-inline:6px}}
 [hidden]{display:none!important}
+#otherVersion{position:sticky;top:0;z-index:4;max-height:45vh;overflow:auto;background:#fff1cf;border-bottom:2px solid #d9b45a;padding:14px 5%}
+#otherVersion p{margin:6px 0}
 :root{--ink:#202842;--violet:#5041b6;--purple:#4335a3;--faint:#f0eefe;--border:#dcdfea;--soft:#525e77;--mint:#e2f5ee}
 body:has(#simple:not([hidden])){background:#f6f7fc}
 #simple{color:var(--ink);font:var(--size,1.1875rem)/1.62 system-ui,"Segoe UI",sans-serif;letter-spacing:.008em;overflow-wrap:anywhere;min-height:100vh;background:#f6f7fc}
@@ -366,7 +368,7 @@ body:has(#simple:not([hidden])){background:#f6f7fc}
 }
 #simple .taskWords{margin-top:16px}#simple .taskWords p{margin:1em 0;max-width:62ch}#simple .taskWords a{color:#463883;text-decoration:underline}#simple.overview #lead .genreTask{display:flex;flex-wrap:wrap;align-items:center;gap:8px 18px}#simple.overview #lead .genreTask>*{margin:0}#simple.overview #lead .genreTask .copytext{width:100%}
 </style>
-<body><article id="printGuideSheet" aria-label="Printguide"></article><div id="simple">
+<body><section id="otherVersion" role="alert" hidden></section><article id="printGuideSheet" aria-label="Printguide"></article><div id="simple">
  <div class="topband">
   <div class="etop">
    <div class="brand"><svg aria-hidden="true" width="35" height="35" viewBox="0 0 36 36"><rect width="36" height="36" rx="10" fill="#5146b9"/><path d="M8 26l2-8L23 5l7 7-13 13z" fill="#ffe18c"/><path d="M12 19l10-10m-7 13 10-10" stroke="#5146b9" stroke-width="2"/></svg>Skriveklar</div>
@@ -630,13 +632,153 @@ const data=[{"name":"Reportage","goal":"En reportage er en artikel fra et sted. 
 const genreIntroductions={"Reportage":["En reportage er en artikel fra et sted. Læseren skal kunne mærke, hvordan det er at være der.","Når du vil vise, hvad der sker, fx til en skolefest."],"Nyhedsartikel":["En nyhedsartikel giver ny viden. Det vigtigste står først.","Når du skal fortælle om noget nyt uden at give din egen mening."],"Baggrundsartikel":["En baggrundsartikel forklarer, hvorfor noget sker, og hvad det betyder.","Når læseren skal forstå baggrunden for en sag, fx unges søvn."],"Portrætartikel":["Et portræt viser, hvem en person er, gennem det, personen gør og siger.","Når du vil lade læseren lære en person at kende."],"Interview":["Et interview er en samtale. Her skriver du den som spørgsmål og svar.","Når du vil høre, hvad en person ved, mener eller har oplevet."],"Fagartikel":["En fagartikel forklarer et emne med fakta og eksempler.","Når du vil gøre læseren klogere på fx lyd eller klima."],"Informationstekst":["En informationstekst giver læseren de vigtigste oplysninger om en sag eller aktivitet.","Når du fx skriver en besked om en byttedag på skolen."],"Hjemmesidetekst":["En tekst på nettet skal være let at finde rundt i. Her viser du et tilbud.","Når du fx vil hjælpe en ny elev med at vælge et hold."],"Vejledning":["En vejledning viser, hvordan man gør noget, i den rigtige rækkefølge.","Når du fx skriver en opskrift eller forklarer, hvordan en automat virker."],"Debatindlæg":["I et debatindlæg viser du din mening. Du giver grunde, der kan overbevise andre.","Når du vil påvirke en debat, fx om mobiler i skolen."],"Læserbrev":["Et læserbrev er et kort indlæg i en avis eller et andet medie. Du viser din mening om én sag.","Når du vil reagere på en sag, som andre også kender."],"Kommentar":["En kommentar er dit svar på noget, andre har sagt, skrevet eller gjort.","Når du vil tage stilling til fx en artikel eller et nyt forslag."],"Klumme":["En klumme viser dit personlige blik på et emne. Den kan være sjov eller alvorlig.","Når en lille oplevelse får dig til at tænke over noget, mange kender."],"Kronik":["En kronik er en længere tekst om en sag. Du undersøger flere sider og begrunder dit syn.","Når du vil have læseren til at forstå en sag og tænke videre."],"Anmeldelse":["En anmeldelse beskriver noget, du har oplevet. Du vurderer det og forklarer hvorfor.","Når du hjælper andre med fx at vælge en bog, film eller koncert."],"Kampagnetekst":["En kampagnetekst prøver at få bestemte mennesker til at gøre noget.","Når du fx vil have elever i kantinen til at smide mindre mad ud."],"Åbent brev":["Et åbent brev har en bestemt modtager. Du skriver det, så andre også kan læse det.","Når du vil bede fx en borgmester om noget i offentligheden."],"Blogindlæg":["Et blogindlæg er en tekst på nettet. Du kan dele viden, erfaringer eller meninger.","Når du fx vil tale med andre unge om et emne, der optager dig."],"Essay":["I et essay tænker du på skrift. En konkret oplevelse kan føre til et større spørgsmål.","Når du vil undersøge fx venskab uden at skulle give ét rigtigt svar."],"Erindring":["En erindring er et minde, du fortæller om, sådan som du husker det.","Når du vil gøre en oplevelse fra fortiden levende for andre."],"Personligt brev":["Et personligt brev er en besked til en bestemt person, du kender.","Når du fx vil dele en oplevelse med en ven eller sige tak."],"Dagbog":["I en dagbog skriver du til dig selv om det, der er sket, og det, du føler.","Når du skal vise dine egne tanker eller skrive som en person fra en historie."],"Personlig beretning":["Du fortæller om noget, du selv har oplevet. Læseren følger det, der sker, i rækkefølge.","Når du vil fortælle andre, hvordan fx en tur eller en særlig dag gik."],"Reflekterende tekst":["Når du reflekterer, undersøger du dine tanker. Du viser læseren, hvordan du kommer frem til dem.","Når opgaven beder dig overveje, hvad noget betyder, fx at føle sig alene."],"Personligt blogindlæg":["Her skriver du et blogindlæg om noget, du selv har oplevet. Du skriver til andre.","Når du vil dele en oplevelse, andre kan spejle sig i, fx at være ny."],"Novelle":["En novelle er en kort, opdigtet historie. Den handler ofte om få personer og en vigtig hændelse.","Når du vil vise, hvordan noget ændrer sig for en person."],"Kortprosa":["Kortprosa er en meget kort tekst. Læseren må ofte selv gætte noget af meningen.","Når du vil vise et øjeblik med få ord."],"Fiktiv fortælling":["En fiktiv fortælling er en historie, du finder på. Den kan virke virkelig eller være fuld af fantasi.","Når du skal digte en historie om fx et valg."],"Eventyr":["Et eventyr er en opdigtet historie. Der kan fx være magi, prøver og tallet tre.","Når du skal digte et eventyr eller bruge træk fra et, du kender."],"Viderefortælling":["Du skriver videre på en historie, hvor en anden er begyndt.","Når du skal digte det næste, der sker, eller en ny slutning."],"Omskrivning":["Du fortæller noget fra en tekst på en ny måde. Du kan fx skifte fortæller eller teksttype.","Når opgaven beder dig ændre noget bestemt i en tekst."],"Tale":["En tale er en tekst til ørerne. Du taler direkte til dem, der lytter.","Når du fx skal byde velkommen eller dele et budskab."],"Dimissionstale":["En dimissionstale er en tale ved afslutningen af en uddannelse eller skolegang.","Når du skal sige farvel til fx din årgang i 9. klasse."],"Lejlighedstale":["En lejlighedstale markerer en særlig dag. Du kan fx hylde eller takke nogen.","Når du taler ved en fest, et farvel eller en anden begivenhed."],"Argumenterende tale":["I en argumenterende tale prøver du at overbevise dem, der lytter.","Når du vil have fx elevrådet til at støtte et forslag."],"Mundtligt oplæg":["Et oplæg er en kort præsentation. Her skriver du det, du vil sige.","Når du skal forklare et emne for fx en klasse."],"Podcastmanuskript":["Et manuskript er en plan for det, vi skal høre. Her skriver du ord og lyde til en podcast.","Når du skal skrive en episode til lyttere, der er interesserede i et emne."],"Radioindlæg":["Et radioindlæg er et kort indslag til lyttere. Her fortæller du selv om en sag.","Når du fx skal give din mening til kende i et radioprogram."]}
 const $=id=>document.getElementById(id),esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
 let drafts={},idx=0,tab=0,d,t,local=true,timer
-try{drafts=JSON.parse(localStorage.getItem('skriv9v1')||'{}');idx=+localStorage.getItem('skriv9last')||0}catch{local=false}
-function save(){try{localStorage.setItem('skriv9v1',JSON.stringify(drafts));localStorage.setItem('skriv9last',idx)}catch{local=false}
-$('status').innerText=local?'Gemmes automatisk i denne browser · Hent en kopi, før du skifter enhed.':'Lagring er blokeret. Hent din tekst, før du lukker siden.'}
+// Each draft has its own key, so tabs that work on different text types never touch each other.
+// bases[i] is the content this tab last read or wrote. If the stored draft differs, another tab changed it.
+const bases={},draftKey=i=>'skriv9d'+i,otherKey=i=>'skriv9k'+i
+const blank=()=>({parts:['','','',''],txt:'',task:'',free:false,marks:{},checks:{}})
+const content=x=>JSON.stringify([x.parts,x.txt,x.task,x.free])
+const baseOf=i=>bases[i]??content(blank())
+function readKey(k){const raw=localStorage.getItem(k);try{return JSON.parse(raw)}catch{return null}}
+function stored(i){const x=readKey(draftKey(i));return x&&{...blank(),...x}}
+// Drafts that exist only in this tab, because the browser would not store them.
+const unsaved=new Set
+// Versions this tab has replaced, but whose replacement is not stored yet.
+const replaced={}
+function writeDraft(i){
+ unsaved.add(i)
+ const x=stored(i)
+ // Another tab may have removed the put-aside version since, so it is put aside again first.
+ if(replaced[i])keepOther(i,replaced[i])
+ if(x&&content(x)!==baseOf(i)&&content(x)!==content(drafts[i]))keepOther(i,x)
+ localStorage.setItem(draftKey(i),JSON.stringify(drafts[i]));bases[i]=content(drafts[i])
+ unsaved.delete(i);delete replaced[i]
+}
+// Takes over a newer stored draft, unless this tab has words that are not saved. True if the draft changed.
+function pull(i,ticks=true){
+ const x=stored(i)
+ if(!x)return false
+ const now=content(x),mine=drafts[i]&&content(drafts[i])
+ if(mine===now){
+  if(ticks&&!unsaved.has(i))Object.assign(drafts[i],{marks:x.marks,checks:x.checks})
+  bases[i]=now;return false
+ }
+ if(mine&&mine!==baseOf(i))return false
+ if(mine){invalidate(drafts[i]);Object.assign(drafts[i],x)}else drafts[i]=x
+ bases[i]=now
+ return true
+}
+// Puts a version aside that would otherwise be overwritten. The student decides in the box at the top.
+function keepOther(i,x){
+ if((x.txt.trim()||x.task.trim())&&(x.txt!==drafts[i].txt||x.task!==drafts[i].task))addOther(i,x)
+}
+function addOther(i,x){
+ const list=readKey(otherKey(i))||[]
+ if(!list.some(y=>y.txt===x.txt&&y.task===x.task))localStorage.setItem(otherKey(i),JSON.stringify([...list,{txt:x.txt,task:x.task}]))
+}
+try{
+ idx=+localStorage.getItem('skriv9last')||0
+ if(!data[idx])idx=0
+ data.forEach((_,i)=>pull(i))
+ // Earlier versions kept all drafts under one key. Open them all first, then move them one at a time,
+ // so a full browser store never hides a draft.
+ const old=JSON.parse(localStorage.getItem('skriv9v1')||'null')||{},moved=Object.keys(old)
+ for(const i of moved)if(!drafts[i]){drafts[i]={...blank(),...old[i]};unsaved.add(+i)}
+ for(const i of moved){
+  if(unsaved.has(+i))writeDraft(+i)
+  else keepOther(i,{...blank(),...old[i]})
+  delete old[i]
+  if(Object.keys(old).length)localStorage.setItem('skriv9v1',JSON.stringify(old))
+  else localStorage.removeItem('skriv9v1')
+ }
+}catch{local=false}
+function save(){if(redrawing)return
+let changed=false
+local=true
+if(content(d)!==baseOf(idx))unsaved.add(idx)
+try{
+ changed=content(d)===baseOf(idx)&&pull(idx,false)
+ if(!changed&&(stored(idx)||content(d)!==content(blank())))unsaved.add(idx)
+ localStorage.setItem('skriv9last',idx)
+}catch{local=false}
+// One draft that cannot be stored must not hold the others back.
+for(const i of [...unsaved])try{
+ // A draft without changes of its own takes over a newer version instead of overwriting it.
+ if(content(drafts[i])===baseOf(i)&&pull(i)){unsaved.delete(i);delete replaced[i];if(i===idx)changed=true}
+ else writeDraft(i)
+}catch{local=false}
+drawOther()
+if(changed)redraw()
+$('status').innerText=local?'Gemmes automatisk i denne browser · Hent en kopi, før du skifter enhed.':notSaved()}
+function notSaved(){
+ const names=[...unsaved].filter(i=>drafts[i].txt.trim()||drafts[i].task.trim()).map(i=>data[i].name)
+ return 'Browseren kan ikke gemme'+(names.length?': '+names.join(', '):'')+'. Hent din tekst, før du lukker siden.'
+}
+// Shows what another tab wrote. It must not save: that could overwrite something even newer.
+let redrawing=false,started=false,stale=false
+function redraw(){
+ if(!started){stale=true;return}
+ const y=scrollY,id=document.activeElement?.id
+ redrawing=true
+ try{
+  if($('simple').hidden){menu();show(tab)}else easy.redraw()
+  window.scrollTo(0,y)
+  if(id&&document.hasFocus())$(id)?.focus({preventScroll:true})
+ }finally{redrawing=false}
+ note('Teksten er ændret i en anden fane. Du ser nu den nyeste.')
+}
+function readTabs(){
+ let changed=false
+ try{data.forEach((_,i)=>{if(pull(i)&&i===idx)changed=true})}catch{}
+ drawOther()
+ if(changed)redraw()
+}
+window.addEventListener('storage',e=>{if(!e.key||e.key.startsWith('skriv9'))readTabs()})
+window.addEventListener('focus',readTabs)
+window.addEventListener('pageshow',readTabs)
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)readTabs()})
+function others(){try{return readKey(otherKey(idx))||[]}catch{return []}}
+let shownOther=null
+const sameVersion=(x,y)=>x.txt===y.txt&&x.task===y.task
+function drawOther(){
+ const x=others()[0],box=$('otherVersion')
+ if(x&&shownOther&&sameVersion(x,shownOther)&&!box.hidden)return
+ shownOther=x
+ box.hidden=!x
+ box.innerHTML=x?'<b>Din tekst er også ændret i en anden fane</b><p>Her er den anden udgave. Vil du bruge noget af den?</p>'+(x.task.trim()?'<p class="line"><b>Opgave:</b> '+esc(x.task)+'</p>':'')+'<p class="line">'+esc(x.txt)+'</p><div class="row">'+btn('Sæt den ind i min tekst','insertOther()')+btn('Slet den anden udgave','dropOther()','outline')+'</div>':''
+}
+// Another tab may have handled a version already, so only the one the student saw is removed.
+function removeOther(x){
+ try{const list=(readKey(otherKey(idx))||[]).filter(y=>!sameVersion(x,y));if(list.length)localStorage.setItem(otherKey(idx),JSON.stringify(list));else localStorage.removeItem(otherKey(idx))}catch{note('Browseren kunne ikke slette den anden udgave. Prøv igen.')}
+ drawOther()
+}
+function insertOther(){
+ const x=shownOther
+ if(!x||!others().some(y=>sameVersion(x,y)))return drawOther()
+ const add=(a,b)=>[a,b].filter(v=>v.trim()).join('\n\n')
+ const before=JSON.stringify(d)
+ invalidate()
+ if(x.txt!==d.txt){
+  if(d.free)d.txt=add(d.txt,x.txt)
+  else{d.parts[3]=add(d.parts[3],x.txt);d.txt=join()}
+ }
+ if(x.task!==d.task)d.task=add(d.task,x.task)
+ d.marks={};d.checks={}
+ save()
+ if(unsaved.has(idx)){
+  Object.assign(d,JSON.parse(before));save();redraw()
+  note('Browseren har ikke plads til at sætte den ind. Begge udgaver er her stadig.')
+  return
+ }
+ removeOther(x)
+ redraw()
+ note('Den anden udgave er sat ind.')
+}
+function dropOther(){const x=shownOther;if(x&&confirm('Vil du slette den anden udgave? Din egen tekst bliver stående.'))removeOther(x)}
+function forget(){invalidate();Object.assign(d,blank(),{simpleStep:0});save()}
 function note(msg){$('notice').innerText=msg;clearTimeout(timer);timer=setTimeout(()=>$('notice').innerText='',3200)}
 function menu(){let n=0,h='',g=-1;data.forEach((v,i)=>{if(!v.name.toLowerCase().includes(query.value.toLowerCase().trim()))return
 if(g!==group(i)){g=group(i);h+='<h3>'+groups[g]+'</h3>'}n++;h+='<button class="'+(idx===i?'active':'')+'" onclick="choose('+i+')">'+v.name+(drafts[i]?.txt?.trim()?'<span class="dot">●</span>':'')+'</button>'});$('list').innerHTML=h||'Prøv fx “brev”.';$('count').textContent=n+' af 38'}
-function choose(i){aiError='';idx=i;t=data[i];d=drafts[i]??={parts:['','','',''],txt:'',task:'',free:false,marks:{},checks:{}};side.classList.remove('open');$('intro').innerHTML='<div class="tag">'+groups[group(i)]+'</div><h1>'+t.name+'</h1><div class="classicGenreIntro"><p><strong>Hvad er det?</strong><br>'+esc(genreIntroductions[t.name][0])+'</p><p><strong>Hvornår bruges den?</strong><br>'+esc(genreIntroductions[t.name][1])+'</p></div>';save();menu();show(0)}
+function choose(i){aiError='';idx=i;t=data[i];try{pull(i)}catch{}d=drafts[i]??=blank();drawOther();side.classList.remove('open');$('intro').innerHTML='<div class="tag">'+groups[group(i)]+'</div><h1>'+t.name+'</h1><div class="classicGenreIntro"><p><strong>Hvad er det?</strong><br>'+esc(genreIntroductions[t.name][0])+'</p><p><strong>Hvornår bruges den?</strong><br>'+esc(genreIntroductions[t.name][1])+'</p></div>';save();menu();show(0)}
 const steps=()=>t.steps.map(([a,b,c],i)=>'<section class="card"><div class="row"><span class="num">'+(i+1)+'</span><h3>'+a+'</h3></div><p>'+b+'</p><blockquote><div class="tag">Eksempel</div>'+c+'</blockquote></section>').join('')
 function show(k){tab=k;$('tabs').innerHTML=['Guide','Skriv','Feedback','Min tekst','Eksempel'].map((a,i)=>[a,i]).sort((a,b)=>[0,2,3,4,1][a[1]]-[0,2,3,4,1][b[1]]).map(([a,i])=>'<button class="'+(i===k?'current':'')+'" onclick="show('+i+')">'+a+'</button>').join('')
 $('content').innerHTML=[guide,write,review,read,renderExample][k]();window.scrollTo(0,0)}
@@ -649,7 +791,7 @@ function mode(f){if(f===d.free)return;if(!f&&join()!=d.txt){if(!confirm('Din sam
 function join(){return d.parts.filter(x=>x.trim()).join('\n\n')}
 function edit(i,v){invalidate();if(i<0)d.txt=v;else{d.parts[i]=v;d.txt=join()}d.marks={};d.checks={};$('wc').innerText=words(d.txt)+' ord';save();menu()}
 function read(){return '<div class="row"><h2>Min tekst</h2><small class="push">'+words(d.txt)+' ord</small></div><div class="card line">'+(esc(d.txt)||'Her kan du læse din tekst, når du har skrevet noget.')+'</div><div class="row">'+btn('Redigér','show(1)')+btn('Kopiér tekst','copy(d.txt)','outline')+btn('Hent tekst','downloadText()','outline')+btn('Slet kladde','clearDraft()','outline')+'</div>'}
-function clearDraft(){if(confirm('Slet teksten, opgaven og dine markeringer for '+t.name+'?')){invalidate();delete drafts[idx];choose(idx)}}
+function clearDraft(){if(confirm('Slet teksten, opgaven og dine markeringer for '+t.name+'?')){forget();choose(idx)}}
 
 function review(){if(!d.txt.trim())return '<h2>Få feedback på din tekst</h2><p class="gap">Skriv i felterne eller indsæt din tekst under Samlet tekst.</p>'+btn('Gå til Skriv','show(1)')
 const paras=d.txt.trim().split(/\n\s*\n/), long=d.txt.split(/[.!?\n]+/).find(s=>words(s)>28),missing=t.steps.findIndex((s,i)=>d.free?!d.marks[i]:!d.parts[i].trim())
@@ -869,9 +1011,9 @@ function drawAI(){if(tab===2&&$('ai'))$('ai').innerHTML=aiPanel();window.eRefres
 function stopAI(msg=''){
  clearTimeout(clock);job=null;worker?.terminate();worker=null;ready=false;aiError=msg;drawAI()
 }
-function invalidate(){
- lastResult.delete(d);eSummary.delete(d)
- if(job?.doc===d)stopAI()
+function invalidate(doc=d){
+ lastResult.delete(doc);eSummary.delete(doc)
+ if(job?.doc===doc)stopAI()
  aiError=''
 }
 function timeoutAI(){
@@ -1003,10 +1145,13 @@ const easy=(()=>{
  function storeState(){
   d.simpleStep=pos
   save()
-  $('estate').textContent=local?(has(d.txt)?'Gemt i denne browser':'Din tekst gemmes i denne browser'):'Hent din tekst, før du lukker siden. Den gemmes ikke her.'
+  $('estate').textContent=local?(has(d.txt)?'Gemt i denne browser':'Din tekst gemmes i denne browser'):notSaved()
  }
- function render(focus=false){
-  stop();close();undo=null
+ // Leaves an open dialog alone.
+ function redraw(){render(false,false)}
+ function render(focus=false,acting=true){
+  stop();undo=null
+  if(acting)close()
   $('classic').hidden=true;root.hidden=false
   $('enav').innerHTML=[3,0,1,2].map(i=>b(['Trin for trin','Eksempler','Min tekst','Overblik'][i],'go('+i+')','',['write','book','page','menu'][i],screen===i?'aria-current="page"':'')).join('')
   $('area').classList.toggle('overview',screen===3)
@@ -1062,10 +1207,12 @@ const easy=(()=>{
   box('Flere muligheder','<div class="toolset">'+b('Se hele opbygningen','outline()','edge','menu')+b('Brug din egen opgave','custom()','edge','write')+b(d.free?'Skriv i fire trin':'Skriv alt i ét felt','switchMode()','edge','page')+b('Hent min tekst','download()','edge','save')+b('Åbn den fulde guide','classic(0)','edge','book')+b('Start forfra med denne tekst','reset()','edge')+'</div><details><summary>Sådan øver du dig</summary><p>Vælg en teksttype. Tryk på »Brug starten«, eller skriv selv.</p><p>Begynd i det felt, du vil. Vælg »Trin for trin«, hvis du vil se én del ad gangen.</p><p>Vil du hellere tale? Brug mikrofonen på dit tastatur, hvis du har en.</p><p>Du kan skrive videre og rette i alle felter. Tjek til sidst, om du har svaret på opgaven.</p></details><details><summary>Om øvelserne</summary><p>Her er 38 teksttyper til træning. Der er ingen fast liste i appen over, hvad der kommer til prøven.</p><p>De fire trin er forslag. Følg altid opgaven først. Brug kun AI til øvelse, når det er tilladt.</p><p>Hver teksttype har én kladde i denne browser. Hent din tekst, før du skifter enhed.</p></details>')
  }
  function outline(){go(3)}
+ let taskAtOpen=''
  function custom(){
+  taskAtOpen=d.task
   box('Din egen opgave','<label for="ownTask">Sæt opgaven fra din lærer ind her.</label><textarea class="space" id="ownTask" rows="5">'+esc(d.task)+'</textarea><p class="quiet space">Du beholder din tekst. Du får nye råd og sætningsstartere.</p><div class="erow space">'+b('Brug opgaven','setTask(true)','ink')+b('Brug øvelsen','setTask(false)','edge')+'</div>')
  }
- function setTask(on){let q=on?$('ownTask').value.trim():'';if(on&&!q){$('ownTask').focus();return}if(q!==d.task){invalidate();d.task=q;d.checks={}}if(!has(d.txt))d.free=false;pos=0;openWriter()}
+ function setTask(on){readTabs();if(!on&&(d.task.trim()||$('ownTask').value.trim())&&!confirm('Vil du fjerne din egen opgave og bruge øvelsen? Det, du har skrevet i kladden, bliver stående.'))return;let q=on?$('ownTask').value.trim():'';if(on&&!q){$('ownTask').focus();return}if(q!==d.task){if(d.task!==taskAtOpen&&d.task.trim())try{const old={txt:d.txt,task:d.task};addOther(idx,old);replaced[idx]=old}catch{note('Opgaven er ændret i en anden fane, og browseren har ikke plads til begge. Kopiér din opgave, og luk vinduet for at se den anden.');return}invalidate();d.task=q;d.checks={}}if(!has(d.txt)){d.free=false;d.parts=['','','','']}pos=0;openWriter()}
  function switchMode(){
   if(d.free&&d.txt!==join()){
    if(!confirm('Din tekst bliver lagt i første felt. Du kan selv flytte dele til de andre trin. Vil du fortsætte?'))return
@@ -1075,7 +1222,7 @@ const easy=(()=>{
  }
  function reset(){
   if(!confirm('Vil du slette din kladde og din opgave til '+t.name+'?'))return
-  invalidate();delete drafts[idx];chooseType(idx)
+  forget();chooseType(idx)
  }
  function download(){close();downloadText()}
  function work(){
@@ -1390,8 +1537,8 @@ const easy=(()=>{
    else for(let i=0;i<4;i++)updateField(i)
  }
 
- function init(){ui();pos=resume();render()}
- return {init,prefs,update,openWriter,printGuide,fromPart,showParts,viewPlan,jump,markPart,partInput,beginPart,undoPart,tools,outline,custom,setTask,switchMode,reset,close,go,step,classic,back,picker,search,chooseType,download,toggleHint,input,fill,revert,refresh,cancelReview,reviewNow,say,stop,pause,repeat}
+ function init(){ui();pos=resume();render();started=true;if(stale)render()}
+ return {init,redraw,prefs,update,openWriter,printGuide,fromPart,showParts,viewPlan,jump,markPart,partInput,beginPart,undoPart,tools,outline,custom,setTask,switchMode,reset,close,go,step,classic,back,picker,search,chooseType,download,toggleHint,input,fill,revert,refresh,cancelReview,reviewNow,say,stop,pause,repeat}
 })()
 easy.init()
 
