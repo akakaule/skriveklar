@@ -518,3 +518,109 @@ test('Astra final work-loss regressions: conflict swap keeps text, insert keeps 
   await expect(a3.locator('.reqRow')).toHaveCount(3)
   await expect(a3.locator('.reqRow input').nth(2)).toBeChecked()
 })
+
+test('text typed in "Ret listen" is saved on blur, view change, and assignment change without rebuilding while open', async ({ page, browser }) => {
+  await page.goto(address)
+  await setOwnAssignment(page, 'Skriv en reportage. Gengiv en sælgers ord.')
+
+  // 1. Fortryd still cancels without saving (both desktop click and phone tap when focus leaves the field first)
+  await page.getByRole('button', { name: 'Ret listen' }).click()
+  await page.locator('[data-req-edit-box]').fill('Skal fortrydes')
+  await page.getByRole('button', { name: 'Fortryd' }).click()
+  await expect(page.locator('.reqRow')).toHaveCount(2)
+  await expect(page.locator('.reqList')).not.toContainText('Skal fortrydes')
+
+  const touchCtx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
+  await touchCtx.route('**/*', route =>
+    route.request().url() === address
+      ? route.fulfill({ path: path.join(__dirname, '..', 'index.html'), contentType: 'text/html' })
+      : route.abort())
+  const tp = await touchCtx.newPage()
+  await tp.goto(address)
+  await setOwnAssignment(tp, 'Skriv en reportage. Gengiv en sælgers ord.')
+  await tp.getByRole('button', { name: 'Ret listen' }).tap()
+  await tp.locator('[data-req-edit-box]').fill('Skal også fortrydes på telefon')
+  await tp.getByRole('button', { name: 'Fortryd' }).tap()
+  await expect(tp.locator('.reqRow')).toHaveCount(2)
+  await expect(tp.locator('.reqList')).not.toContainText('Skal også fortrydes på telefon')
+  await touchCtx.close()
+
+  // 2. Typing in Ret listen then navigating to Min tekst saves the edits
+  await page.getByRole('button', { name: 'Ret listen' }).click()
+  await page.locator('[data-req-edit-box]').fill('Skriv en skarp reportage\nGengiv en sælgers ord\nHusk en lyd')
+  await page.locator('#enav').getByRole('button', { name: 'Min tekst' }).click()
+  await expect(page.locator('.reqRow')).toHaveCount(3)
+  await expect(page.locator('.reqList')).toContainText('Husk en lyd')
+
+  // 3. Typing in Ret listen on Trin for trin then going to next step saves the edits
+  await page.locator('#enav').getByRole('button', { name: 'Trin for trin' }).click()
+  await page.locator('details summary', { hasText: 'Tjekliste fra din opgave' }).click()
+  await page.getByRole('button', { name: 'Ret listen' }).click()
+  await page.locator('[data-req-edit-box]').fill('Skriv en skarp reportage\nGengiv en sælgers ord\nHusk en lyd\nTjek overskrift')
+  await page.locator('#enext').click()
+  await page.locator('details summary', { hasText: 'Tjekliste fra din opgave' }).click()
+  await expect(page.locator('.reqRow')).toHaveCount(4)
+  await expect(page.locator('.reqList')).toContainText('Tjek overskrift')
+
+  // 4. Losing focus into the writing field saves and closes Ret listen
+  await page.getByRole('button', { name: 'Ret listen' }).click()
+  await page.locator('[data-req-edit-box]').fill('Skriv en skarp reportage\nGengiv en sælgers ord\nHusk en lyd\nTjek overskrift\nTjek slutning')
+  await page.locator('#writer').focus()
+  await expect(page.locator('[data-req-edit-box]')).toHaveCount(0)
+  await expect(page.locator('.reqRow')).toHaveCount(5)
+  await expect(page.locator('.reqList')).toContainText('Tjek slutning')
+
+  // 5. Changing the assignment while Ret listen is open saves edits and keeps them instead of rebuilding
+  await page.evaluate(() => easy.chooseType(1))
+  await setOwnAssignment(page, 'Skriv en nyhed. Angiv kilden.')
+  await page.getByRole('button', { name: 'Ret listen' }).click()
+  await page.locator('[data-req-edit-box]').fill('Skriv en kort nyhed\nAngiv kilden\nEget ekstra punkt')
+  await page.getByRole('button', { name: 'Skift opgave' }).click()
+  await page.locator('#ownTask').fill('Skriv en helt anden opgave. Brug to billeder.')
+  await page.getByRole('button', { name: 'Brug opgaven' }).click()
+  await expect(page.locator('.reqRow')).toHaveCount(3)
+  await expect(page.locator('.reqList')).toContainText('Eget ekstra punkt')
+  await expect(page.locator('.reqBar')).toContainText('Opgaven er ændret')
+
+  // 6. Never rebuild the list from the assignment while the Ret listen field is still open
+  await page.evaluate(() => easy.classic(1))
+  await page.evaluate(() => choose(2))
+  await page.evaluate(() => show(1))
+  await page.locator('#content summary', { hasText: 'Brug din egen opgaveformulering' }).click()
+  await page.getByRole('textbox', { name: 'Din opgave' }).fill('Skriv en artikel. Brug en kilde.')
+  await page.locator('#classicReqs').getByRole('button', { name: 'Ret listen' }).click()
+  await page.locator('#classicReqs [data-req-edit-box]').fill('Min egen linje')
+  await page.evaluate(() => classicTaskInput('Ny opgave i klassisk. Brug to kilder.'))
+  await expect(page.locator('#classicReqs [data-req-edit-box]')).toHaveValue('Min egen linje')
+  await page.locator('#classicReqs [data-req-edit-box]').blur()
+  await expect(page.locator('#classicReqs .reqRow')).toHaveCount(1)
+  await expect(page.locator('#classicReqs .reqList')).toContainText('Min egen linje')
+  await expect(page.locator('#classicReqs .reqBar')).toContainText('Opgaven er ændret')
+})
+
+test('#otherVersion redraws when the student changes their own ticks so differing ticks are always shown', async ({ context }) => {
+  const a = await openTab(context)
+  await setOwnAssignment(a, 'Skriv en reportage. Gengiv en sælgers ord.')
+  await a.locator('.reqRow').nth(0).click()
+
+  const b = await openTab(context, { deaf: true })
+  await expect(b.locator('.reqRow input').nth(0)).toBeChecked()
+
+  // Both tabs have the same tick (item 0), only text differs -> #otherVersion has no checklist diff yet
+  await a.locator('#draft0').fill('Tekst fra fane A')
+  await b.locator('#draft0').fill('Tekst fra fane B')
+  await expect(b.locator('#otherVersion')).toBeVisible()
+  await expect(b.locator('#otherVersion')).toContainText('Tekst fra fane A')
+  await expect(b.locator('#otherVersion')).not.toContainText('Brug den anden tjekliste')
+
+  // Student changes their own ticks in tab B -> #otherVersion redraws and shows A's differing ticks
+  await b.locator('.reqRow').nth(1).click()
+  await expect(b.locator('#otherVersion')).toContainText('Tjekliste:')
+  await expect(b.locator('#otherVersion')).toContainText('✓ Skriv en reportage')
+  await expect(b.locator('#otherVersion')).toContainText('☐ Gengiv en sælgers ord')
+  await expect(b.locator('#otherVersion').getByRole('button', { name: 'Brug den anden tjekliste' })).toBeVisible()
+
+  // Unticking item 1 makes ticks match again -> checklist button hides again
+  await b.locator('.reqRow').nth(1).click()
+  await expect(b.locator('#otherVersion')).not.toContainText('Brug den anden tjekliste')
+})

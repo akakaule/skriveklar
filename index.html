@@ -743,14 +743,14 @@ function redraw(){
  if(!started){stale=true;return}
  const y=scrollY,id=document.activeElement?.id
  const editBefore=activeReqHost()?.querySelector('[data-req-edit-box]')
- const snap=editBefore&&editBefore.value!==reqEditOpen?{val:editBefore.value,s:editBefore.selectionStart,e:editBefore.selectionEnd,hadFocus:document.activeElement===editBefore}:null
+ const snap=editBefore&&(editBefore.value!==reqEditOpen||(!Array.isArray(d.reqs)&&d.task.trim()!==reqEditTask))?{val:editBefore.value,s:editBefore.selectionStart,e:editBefore.selectionEnd,hadFocus:document.activeElement===editBefore}:null
  redrawing=true
  try{
   if($('simple').hidden){menu();show(tab)}else easy.redraw()
   window.scrollTo(0,y)
   const ne=snap&&reqEditMode&&activeReqHost()?.querySelector('[data-req-edit-box]')
   if(ne){ne.value=snap.val;if(snap.hadFocus&&document.hasFocus()){ne.focus({preventScroll:true});try{ne.setSelectionRange(snap.s,snap.e)}catch{}}}
-  else if(id&&document.hasFocus())$(id)?.focus({preventScroll:true})
+  else{if(!snap&&reqEditMode){reqEditOpen=viewReqs(d).map(r=>r.text).join('\n');reqEditSig=reqSig(d)}if(id&&document.hasFocus())$(id)?.focus({preventScroll:true})}
  }finally{redrawing=false}
  note('Teksten er ændret i en anden fane. Du ser nu den nyeste.')
 }
@@ -765,15 +765,16 @@ window.addEventListener('focus',readTabs)
 window.addEventListener('pageshow',readTabs)
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)readTabs()})
 function others(){try{return readKey(otherKey(idx))||[]}catch{return []}}
-let shownOther=null
+let shownOther=null,shownOtherDiff=''
 function drawOther(){
  const x=others()[0],box=$('otherVersion')
- if(x&&shownOther&&sameVersion(x,shownOther)&&!box.hidden)return
- shownOther=x
+ const hasReqs=!!(x&&Array.isArray(x.reqs)&&reqSig(x)!==reqSig(d))
+ const hasTextDiff=!!(x&&(x.txt!==d.txt||x.task!==d.task))
+ const diff=(hasReqs?'1':'0')+(hasTextDiff?'1':'0')
+ if(x&&shownOther&&sameVersion(x,shownOther)&&shownOtherDiff===diff&&!box.hidden)return
+ shownOther=x;shownOtherDiff=diff
  box.hidden=!x
  if(!x){box.innerHTML='';return}
- const hasReqs=Array.isArray(x.reqs)&&reqSig(x)!==reqSig(d)
- const hasTextDiff=x.txt!==d.txt||x.task!==d.task
  const reqSummary=hasReqs?'<p class="line"><b>Tjekliste:</b> '+x.reqs.map(r=>(r.done?'✓ ':'☐ ')+esc(r.text)).join(' · ')+'</p>':''
  const buttons=(hasTextDiff||!hasReqs?btn('Sæt den ind i min tekst','insertOther()'):'')+(hasReqs?btn('Brug den anden tjekliste','useOtherReqs()',hasTextDiff?'outline':'primary'):'')+btn('Slet den anden udgave','dropOther()','outline')
  box.innerHTML='<b>Din '+(hasTextDiff?'tekst':'tjekliste')+' er også ændret i en anden fane</b><p>Her er den anden udgave. Vil du bruge den?</p>'+(x.task.trim()?'<p class="line"><b>Opgave:</b> '+esc(x.task)+'</p>':'')+(x.txt.trim()?'<p class="line">'+esc(x.txt)+'</p>':'')+reqSummary+'<div class="row">'+buttons+'</div>'
@@ -824,7 +825,7 @@ function insertOther(){
  note('Den anden udgave er sat ind.')
 }
 function dropOther(){const x=shownOther;if(x&&confirm('Vil du slette den anden udgave? Din egen tekst bliver stående.'))removeOther(x)}
-function forget(){invalidate();Object.assign(d,blank(),{simpleStep:0});delete d.reqs;delete d.reqTask;save()}
+function forget(){clearTimeout(reqBlurTimer);reqEditMode=false;invalidate();Object.assign(d,blank(),{simpleStep:0});delete d.reqs;delete d.reqTask;save()}
 function note(msg){$('notice').innerText=msg;clearTimeout(timer);timer=setTimeout(()=>$('notice').innerText='',3200)}
 
 // --- Assignment checklist (local rules only, student always decides) ---
@@ -880,7 +881,8 @@ function splitAssignment(raw){
 }
 const viewReqs=doc=>Array.isArray(doc?.reqs)?doc.reqs:(doc?.task||'').trim()?splitAssignment(doc.task).map(text=>({text,done:false})):[]
 const isPhone=()=>/Android|iPhone|iPod|Mobile/i.test(navigator.userAgent||'')||(window.matchMedia?.('(max-width:600px) and (pointer:coarse)')?.matches??false)
-let reqEditMode=false,reqEditOpen='',reqEditSig=''
+let reqEditMode=false,reqEditOpen='',reqEditSig='',reqEditTask='',reqEditBtnDown=false,reqBlurTimer=0
+const reqBtnDown=()=>{reqEditBtnDown=true;clearTimeout(reqBlurTimer);reqBlurTimer=setTimeout(()=>{reqEditBtnDown=false},400)}
 const announceReq=msg=>{const l=$('reqLive');if(!l)return;l.textContent='';if(msg)setTimeout(()=>{if($('reqLive'))$('reqLive').textContent=msg},20)}
 const activeReqHost=()=>($('simple').hidden?$('classic'):$('simple'))?.querySelector('[data-req-host]')||null
 function renderChecklistHtml(ctx='overview'){
@@ -889,7 +891,7 @@ function renderChecklistHtml(ctx='overview'){
  const reqs=viewReqs(d),next=reqs.find(r=>!r.done),editBtn=reqEditMode?'':'<button type="button" class="'+btnStyle+'" data-req-edit onclick="reqAct(\'edit\')">Ret listen</button>'
  const taskBar=!hasTask&&hasSaved?'<div class="reqBar"><span>Opgavefeltet er tomt.</span><button type="button" class="'+btnStyle+'" onclick="reqAct(\'clear\')">Fjern listen</button></div>':hasTask&&hasSaved&&d.task.trim()!==(d.reqTask||'')?'<div class="reqBar"><span>Opgaven er ændret.</span><button type="button" class="'+btnStyle+'" onclick="reqAct(\'reset\')">Lav listen igen</button></div>':''
  const nextHtml=!reqs.length?'<p class="reqNext">Ingen punkter i listen.</p>':!next?'<p class="reqNext reqDone">Du har krydset alle punkter af. Læs din tekst højt en sidste gang.</p>':'<p class="reqNext">Næste: '+esc(next.text)+'</p>'
- const body=reqEditMode?'<div class="reqEditBox"><div class="reqEditBar"><button type="button" class="'+(ctx==='classic'?'primary':'ink')+'" onclick="reqAct(\'save\')">Gem</button><button type="button" class="'+btnStyle+'" onclick="reqAct(\'cancel\')">Fortryd</button></div><label class="reqSrOnly" for="reqEditArea">Ét punkt per linje</label><textarea id="reqEditArea" data-req-edit-box rows="5" lang="da" aria-label="Ret listen, ét punkt per linje">'+esc(reqs.map(r=>r.text).join('\n'))+'</textarea></div>':'<ul class="reqList">'+reqs.map((r,i)=>'<li><label class="reqRow'+(r.done?' done':'')+'"><input type="checkbox" data-req-cb="'+i+'"'+(r.done?' checked':'')+' onchange="reqAct(\'toggle\','+i+')"><span>'+esc(r.text)+'</span></label></li>').join('')+'</ul>'
+ const body=reqEditMode?'<div class="reqEditBox" onfocusout="reqFocusOut(event)"><div class="reqEditBar"><button type="button" class="'+(ctx==='classic'?'primary':'ink')+'" data-req-save onpointerdown="reqBtnDown()" ontouchstart="reqBtnDown()" onclick="reqAct(\'save\')">Gem</button><button type="button" class="'+btnStyle+'" data-req-cancel onpointerdown="reqBtnDown()" ontouchstart="reqBtnDown()" onclick="reqAct(\'cancel\')">Fortryd</button></div><label class="reqSrOnly" for="reqEditArea">Ét punkt per linje</label><textarea id="reqEditArea" data-req-edit-box rows="5" lang="da" aria-label="Ret listen, ét punkt per linje">'+esc(reqs.map(r=>r.text).join('\n'))+'</textarea></div>':'<ul class="reqList">'+reqs.map((r,i)=>'<li><label class="reqRow'+(r.done?' done':'')+'"><input type="checkbox" data-req-cb="'+i+'"'+(r.done?' checked':'')+' onchange="reqAct(\'toggle\','+i+')"><span>'+esc(r.text)+'</span></label></li>').join('')+'</ul>'
  return '<section class="'+cls+'" aria-labelledby="reqTitle"><div class="reqHead"><h2 id="reqTitle" tabindex="-1">Tjekliste</h2>'+editBtn+'</div><p class="reqHelp">Siden har delt din opgave op. Tjek selv, om alle krav er med.</p>'+taskBar+nextHtml+body+'</section>'
 }
 function refreshReqHosts(focusSel=''){
@@ -899,22 +901,38 @@ function refreshReqHosts(focusSel=''){
  if(typeof preparePrint==='function')preparePrint()
  if(active&&focusSel)active.querySelector(focusSel)?.focus({preventScroll:true})
 }
+function commitReqEdit(closeNow=true){
+ if(!reqEditMode)return true
+ const ta=activeReqHost()?.querySelector('[data-req-edit-box]')
+ if(!ta){if(closeNow)reqEditMode=false;return true}
+ const raw=ta.value
+ if(raw===reqEditOpen){if(closeNow)reqEditMode=false;return true}
+ if(reqSig(d)!==reqEditSig)try{const old={txt:d.txt,task:d.task,...(Array.isArray(d.reqs)?{reqs:d.reqs.map(cloneReq),reqTask:d.reqTask||''}:{})};addOther(idx,old);replaced[idx]=old}catch{note('Listen er ændret i en anden fane, og browseren har ikke plads til begge.');return false}
+ const old=viewReqs(d),lines=raw.split(/\r?\n/).map(s=>s.trim()).filter(Boolean),used=new Set(),out=new Array(lines.length)
+ lines.forEach((text,i)=>{if(old[i]?.text===text){used.add(i);out[i]={text,done:!!old[i].done}}})
+ lines.forEach((text,i)=>{if(out[i])return;let hit=old.findIndex((r,j)=>!used.has(j)&&r.text===text&&r.done);if(hit<0)hit=old.findIndex((r,j)=>!used.has(j)&&r.text===text);if(hit>=0){used.add(hit);out[i]={text,done:!!old[hit].done}}else out[i]={text,done:false}})
+ d.reqs=out;d.reqTask=reqEditTask;reqEditOpen=raw;reqEditSig=reqSig(d)
+ if(closeNow)reqEditMode=false
+ save();drawOther();if(typeof preparePrint==='function')preparePrint()
+ announceReq(local?'Listen er gemt':'Browseren kan ikke gemme listen lige nu.')
+ return true
+}
+function flushReqEdit(){clearTimeout(reqBlurTimer);reqEditBtnDown=false;return commitReqEdit(true)}
+function reqFocusOut(e){
+ if(redrawing||!reqEditMode||reqEditBtnDown||e?.currentTarget?.contains(e.relatedTarget))return
+ if(!commitReqEdit(false))return
+ clearTimeout(reqBlurTimer)
+ reqBlurTimer=setTimeout(()=>{if(reqEditMode&&!activeReqHost()?.querySelector('.reqEditBox')?.contains(document.activeElement)){reqEditMode=false;refreshReqHosts('')}},0)
+}
 function reqAct(action,k=-1){
  let focusSel='',msg=''
- if(action==='edit'){reqEditMode=true;reqEditOpen=viewReqs(d).map(r=>r.text).join('\n');reqEditSig=reqSig(d);refreshReqHosts('[data-req-edit-box]');return}
- if(action==='cancel'){reqEditMode=false;refreshReqHosts('[data-req-edit]');return}
+ if(action==='edit'){clearTimeout(reqBlurTimer);reqEditBtnDown=false;reqEditMode=true;reqEditOpen=viewReqs(d).map(r=>r.text).join('\n');reqEditSig=reqSig(d);reqEditTask=d.task.trim();refreshReqHosts('[data-req-edit-box]');return}
+ if(action==='cancel'){clearTimeout(reqBlurTimer);reqEditBtnDown=false;reqEditMode=false;refreshReqHosts('[data-req-edit]');return}
+ if(action==='save'){if(!flushReqEdit())return;refreshReqHosts('[data-req-edit]');return}
  if(action==='toggle'){
   if(!Array.isArray(d.reqs)){d.reqs=viewReqs(d).map(cloneReq);d.reqTask=d.task.trim()}
   if(!d.reqs[k])return
   d.reqs[k].done=!d.reqs[k].done;msg=d.reqs[k].text+(d.reqs[k].done?': afkrydset':': ikke afkrydset');focusSel='[data-req-cb="'+k+'"]'
- }else if(action==='save'){
-  const ta=activeReqHost()?.querySelector('[data-req-edit-box]'),raw=ta?ta.value:''
-  if(raw===reqEditOpen){reqEditMode=false;refreshReqHosts('[data-req-edit]');return}
-  if(reqSig(d)!==reqEditSig)try{const old={txt:d.txt,task:d.task,...(Array.isArray(d.reqs)?{reqs:d.reqs.map(cloneReq),reqTask:d.reqTask||''}:{})};addOther(idx,old);replaced[idx]=old}catch{note('Listen er ændret i en anden fane, og browseren har ikke plads til begge.');return}
-  const old=viewReqs(d),lines=raw.split(/\r?\n/).map(s=>s.trim()).filter(Boolean),used=new Set(),out=new Array(lines.length)
-  lines.forEach((text,i)=>{if(old[i]?.text===text){used.add(i);out[i]={text,done:!!old[i].done}}})
-  lines.forEach((text,i)=>{if(out[i])return;let hit=old.findIndex((r,j)=>!used.has(j)&&r.text===text&&r.done);if(hit<0)hit=old.findIndex((r,j)=>!used.has(j)&&r.text===text);if(hit>=0){used.add(hit);out[i]={text,done:!!old[hit].done}}else out[i]={text,done:false}})
-  d.reqs=out;d.reqTask=d.task.trim();reqEditMode=false;msg='Listen er gemt';focusSel='[data-req-edit]'
  }else if(action==='reset'){
   if(Array.isArray(d.reqs)&&!confirm('Vil du lave listen igen? Dine afkrydsninger og rettelser nulstilles.'))return
   delete d.reqs;delete d.reqTask;reqEditMode=false;msg='Listen er lavet igen';focusSel='#reqTitle'
@@ -922,21 +940,21 @@ function reqAct(action,k=-1){
   if(Array.isArray(d.reqs)&&!confirm('Vil du fjerne listen?'))return
   delete d.reqs;delete d.reqTask;reqEditMode=false;msg='Listen er fjernet';focusSel='#reqTitle'
  }else return
- save();refreshReqHosts(focusSel);announceReq(local?msg:'Browseren kan ikke gemme listen lige nu.')
+ save();drawOther();refreshReqHosts(focusSel);announceReq(local?msg:'Browseren kan ikke gemme listen lige nu.')
 }
-function classicTaskInput(v){invalidate();d.task=v;save();refreshReqHosts()}
+function classicTaskInput(v){invalidate();d.task=v;save();if(!reqEditMode)refreshReqHosts()}
 function menu(){let n=0,h='',g=-1;data.forEach((v,i)=>{if(!v.name.toLowerCase().includes(query.value.toLowerCase().trim()))return
 if(g!==group(i)){g=group(i);h+='<h3>'+groups[g]+'</h3>'}n++;h+='<button class="'+(idx===i?'active':'')+'" onclick="choose('+i+')">'+v.name+(drafts[i]?.txt?.trim()?'<span class="dot">●</span>':'')+'</button>'});$('list').innerHTML=h||'Prøv fx “brev”.';$('count').textContent=n+' af 38'}
-function choose(i){aiError='';reqEditMode=false;idx=i;t=data[i];try{pull(i)}catch{}d=drafts[i]??=blank();drawOther();side.classList.remove('open');$('intro').innerHTML='<div class="tag">'+groups[group(i)]+'</div><h1>'+t.name+'</h1><div class="classicGenreIntro"><p><strong>Hvad er det?</strong><br>'+esc(genreIntroductions[t.name][0])+'</p><p><strong>Hvornår bruges den?</strong><br>'+esc(genreIntroductions[t.name][1])+'</p></div>';save();menu();show(0)}
+function choose(i){flushReqEdit();aiError='';reqEditMode=false;idx=i;t=data[i];try{pull(i)}catch{}d=drafts[i]??=blank();drawOther();side.classList.remove('open');$('intro').innerHTML='<div class="tag">'+groups[group(i)]+'</div><h1>'+t.name+'</h1><div class="classicGenreIntro"><p><strong>Hvad er det?</strong><br>'+esc(genreIntroductions[t.name][0])+'</p><p><strong>Hvornår bruges den?</strong><br>'+esc(genreIntroductions[t.name][1])+'</p></div>';save();menu();show(0)}
 const steps=()=>t.steps.map(([a,b,c],i)=>'<section class="card"><div class="row"><span class="num">'+(i+1)+'</span><h3>'+a+'</h3></div><p>'+b+'</p><blockquote><div class="tag">Eksempel</div>'+c+'</blockquote></section>').join('')
-function show(k){tab=k;$('tabs').innerHTML=['Guide','Skriv','Feedback','Min tekst','Eksempel'].map((a,i)=>[a,i]).sort((a,b)=>[0,2,3,4,1][a[1]]-[0,2,3,4,1][b[1]]).map(([a,i])=>'<button class="'+(i===k?'current':'')+'" onclick="show('+i+')">'+a+'</button>').join('')
+function show(k){if(!redrawing)flushReqEdit();tab=k;$('tabs').innerHTML=['Guide','Skriv','Feedback','Min tekst','Eksempel'].map((a,i)=>[a,i]).sort((a,b)=>[0,2,3,4,1][a[1]]-[0,2,3,4,1][b[1]]).map(([a,i])=>'<button class="'+(i===k?'current':'')+'" onclick="show('+i+')">'+a+'</button>').join('')
 $('content').innerHTML=[guide,write,review,read,renderExample][k]();if(typeof preparePrint==='function')preparePrint();window.scrollTo(0,0)}
 const btn=(a,act,cl='primary')=>'<button class="'+cl+'" onclick="'+act+'">'+a+'</button>'
 const task=()=>'<div class="task"><div class="tag">'+(d.task.trim()?'Din opgave':'Eksempelopgave (valgfri)')+'</div><div class="line">'+esc(d.task.trim()||t.task)+'</div></div>'
 function guide(){return task()+'<div class="row guidebar">'+btn('Læs et helt eksempel','show(4)','primary')+btn('Begynd at skrive','show(1)','outline')+btn('Print guide med eksempler','easy.printGuide()','outline')+'</div><h2>Sådan bygger du teksten op</h2><p class="muted gap">Fire trin, du kan tilpasse til din opgave. Læs eksemplerne i rækkefølge.</p>'+steps()+btn('Skriv din egen tekst','show(1)')}
 const words=s=>s.trim()?s.trim().split(/\s+/).length:0
 function write(){return '<div class="row gap">'+btn('Få feedback','show(2)')+btn('Se eksempel','show(4)','outline')+'</div>'+task()+'<details><summary>Brug din egen opgaveformulering</summary><textarea aria-label="Din opgave" placeholder="Indsæt fx lærerens opgave. Slet for at bruge øvelsen igen." oninput="classicTaskInput(this.value)">'+esc(d.task)+'</textarea>'+btn('Vis opgave','show(1)')+'</details><div id="classicReqs" data-req-host="classic">'+renderChecklistHtml('classic')+'</div><div class="row gap">'+btn('Trin for trin','mode(false)',d.free?'outline':'active')+btn('Samlet tekst','mode(true)',d.free?'active':'outline')+'<small class="push" id="wc">'+words(d.txt)+' ord</small></div>'+(d.free?'<p class="muted gap">Indsæt eller skriv din tekst her. Brug en tom linje mellem afsnit.</p><textarea lang="da" id="whole" aria-label="Samlet tekst" oninput="edit(-1,this.value)">'+esc(d.txt)+'</textarea>':t.steps.map(([a,b,c],i)=>'<section class="card"><h3>'+(i+1)+'. '+a+'</h3><p>'+b+'</p><details><summary>Vis eksempel</summary><blockquote>'+c+'</blockquote></details><textarea lang="da" aria-label="'+a+'" placeholder="Skriv med dine egne ord…" oninput="edit('+i+',this.value)">'+esc(d.parts[i])+'</textarea></section>').join(''))+'<div class="row">'+btn('Få feedback','show(2)')+btn('Læs min tekst','show(3)','outline')+'</div>'}
-function mode(f){if(f===d.free)return;if(!f&&join()!=d.txt){if(!confirm('Din samlede tekst bliver placeret i første felt. Du kan derefter selv flytte afsnit mellem felterne. Fortsæt?'))return;d.parts=[d.txt,'','','']}d.free=f;save();show(1)}
+function mode(f){flushReqEdit();if(f===d.free)return;if(!f&&join()!=d.txt){if(!confirm('Din samlede tekst bliver placeret i første felt. Du kan derefter selv flytte afsnit mellem felterne. Fortsæt?'))return;d.parts=[d.txt,'','','']}d.free=f;save();show(1)}
 function join(){return d.parts.filter(x=>x.trim()).join('\n\n')}
 function edit(i,v){invalidate();if(i<0)d.txt=v;else{d.parts[i]=v;d.txt=join()}d.marks={};d.checks={};$('wc').innerText=words(d.txt)+' ord';save();menu();if(typeof preparePrint==='function')preparePrint()}
 function read(){return '<div class="row"><h2>Min tekst</h2><small class="push">'+words(d.txt)+' ord</small></div><div class="card line">'+(esc(d.txt)||'Her kan du læse din tekst, når du har skrevet noget.')+'</div><div class="row">'+btn('Redigér','show(1)')+btn('Kopiér tekst','copy(d.txt)','outline')+btn('Hent tekst','downloadText()','outline')+btn('Print tekst','easy.printDraft()','outline')+btn('Slet kladde','clearDraft()','outline')+'</div>'}
@@ -1300,6 +1318,7 @@ const easy=(()=>{
  // Leaves an open dialog alone.
  function redraw(){render(false,false)}
  function render(focus=false,acting=true){
+  if(acting)flushReqEdit()
   stop();undo=null
   if(acting)close()
   $('classic').hidden=true;root.hidden=false
@@ -1332,7 +1351,7 @@ const easy=(()=>{
  }
  function chooseType(i){close();choose(i);pos=resume();go(3)}
  function classic(k=0){
-  stop();close();$('classic').hidden=false;root.hidden=true
+  flushReqEdit();stop();close();$('classic').hidden=false;root.hidden=true
   root.querySelectorAll('[data-req-host]').forEach(el=>{el.innerHTML=''})
   menu();show(k);$('backEasy').focus({preventScroll:true})
  }
@@ -1362,11 +1381,13 @@ const easy=(()=>{
  function outline(){go(3)}
  let taskAtOpen=''
  function custom(){
+  if(reqEditMode){flushReqEdit();refreshReqHosts('')}
   taskAtOpen=d.task
   box('Din egen opgave','<label for="ownTask">Sæt opgaven fra din lærer ind her.</label><textarea class="space" id="ownTask" rows="5">'+esc(d.task)+'</textarea><p class="quiet space">Du beholder din tekst. Du får nye råd og sætningsstartere.</p><div class="erow space">'+b('Brug opgaven','setTask(true)','ink')+b('Brug øvelsen','setTask(false)','edge')+'</div>')
  }
- function setTask(on){readTabs();if(!on&&(d.task.trim()||$('ownTask').value.trim())&&!confirm('Vil du fjerne din egen opgave'+(Array.isArray(d.reqs)?' og din tjekliste':'')+' og bruge øvelsen? Det, du har skrevet i kladden, bliver stående.'))return;let q=on?$('ownTask').value.trim():'';if(on&&!q){$('ownTask').focus();return}if(q!==d.task){if(d.task!==taskAtOpen&&d.task.trim())try{const old={txt:d.txt,task:d.task,...(Array.isArray(d.reqs)?{reqs:d.reqs.map(cloneReq),reqTask:d.reqTask||''}:{})};addOther(idx,old);replaced[idx]=old}catch{note('Opgaven er ændret i en anden fane, og browseren har ikke plads til begge. Kopiér din opgave, og luk vinduet for at se den anden.');return}invalidate();d.task=q;d.checks={};if(!q){delete d.reqs;delete d.reqTask;reqEditMode=false}}if(!has(d.txt)){d.free=false;d.parts=['','','','']}pos=0;openWriter()}
+ function setTask(on){flushReqEdit();readTabs();if(!on&&(d.task.trim()||$('ownTask').value.trim())&&!confirm('Vil du fjerne din egen opgave'+(Array.isArray(d.reqs)?' og din tjekliste':'')+' og bruge øvelsen? Det, du har skrevet i kladden, bliver stående.'))return;let q=on?$('ownTask').value.trim():'';if(on&&!q){$('ownTask').focus();return}if(q!==d.task){if(d.task!==taskAtOpen&&d.task.trim())try{const old={txt:d.txt,task:d.task,...(Array.isArray(d.reqs)?{reqs:d.reqs.map(cloneReq),reqTask:d.reqTask||''}:{})};addOther(idx,old);replaced[idx]=old}catch{note('Opgaven er ændret i en anden fane, og browseren har ikke plads til begge. Kopiér din opgave, og luk vinduet for at se den anden.');return}invalidate();d.task=q;d.checks={};if(!q){delete d.reqs;delete d.reqTask;reqEditMode=false}}if(!has(d.txt)){d.free=false;d.parts=['','','','']}pos=0;openWriter()}
  function switchMode(){
+  flushReqEdit()
   if(d.free&&d.txt!==join()){
    if(!confirm('Din tekst bliver lagt i første felt. Du kan selv flytte dele til de andre trin. Vil du fortsætte?'))return
    d.parts=[d.txt,'','',''];pos=0;d.simpleStep=0
