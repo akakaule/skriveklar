@@ -743,7 +743,7 @@ function redraw(){
  if(!started){stale=true;return}
  const y=scrollY,id=document.activeElement?.id
  const editBefore=activeReqHost()?.querySelector('[data-req-edit-box]')
- const snap=editBefore?{val:editBefore.value,s:editBefore.selectionStart,e:editBefore.selectionEnd,hadFocus:document.activeElement===editBefore}:null
+ const snap=editBefore&&editBefore.value!==reqEditOpen?{val:editBefore.value,s:editBefore.selectionStart,e:editBefore.selectionEnd,hadFocus:document.activeElement===editBefore}:null
  redrawing=true
  try{
   if($('simple').hidden){menu();show(tab)}else easy.redraw()
@@ -783,21 +783,28 @@ function removeOther(x){
  try{const list=(readKey(otherKey(idx))||[]).filter(y=>!sameVersion(x,y));if(list.length)localStorage.setItem(otherKey(idx),JSON.stringify(list));else localStorage.removeItem(otherKey(idx))}catch{note('Browseren kunne ikke slette den anden udgave. Prøv igen.')}
  drawOther()
 }
+function replaceOther(x,next){
+ const list=(readKey(otherKey(idx))||[]).flatMap(y=>sameVersion(x,y)?(next&&!sameVersion(next,d)?[next]:[]):[y])
+ if(list.length)localStorage.setItem(otherKey(idx),JSON.stringify(list))
+ else localStorage.removeItem(otherKey(idx))
+}
 function useOtherReqs(){
  const x=shownOther
  if(!x||!Array.isArray(x.reqs)||!others().some(y=>sameVersion(x,y)))return drawOther()
- const prev={txt:d.txt,task:d.task,...(Array.isArray(d.reqs)?{reqs:d.reqs.map(cloneReq),reqTask:d.reqTask||''}:{})},before=JSON.stringify(d)
- if(Array.isArray(prev.reqs)&&!sameVersion(prev,x))try{addOther(idx,prev)}catch{note('Browseren har ikke plads til at skifte tjekliste. Begge udgaver er her stadig.');return}
- invalidate();applyReqData(d,x);if(!d.task.trim()&&x.task.trim())d.task=x.task;save()
- if(unsaved.has(idx)){const back=JSON.parse(before);Object.assign(d,blank(),back);applyReqData(d,back);save();redraw();note('Browseren har ikke plads til at skifte tjekliste. Begge udgaver er her stadig.');return}
- removeOther(x);drawOther();redraw();note('Den anden tjekliste er valgt.')
+ const prevReqs=Array.isArray(d.reqs)?{reqs:d.reqs.map(cloneReq),reqTask:d.reqTask||''}:{}
+ const before=JSON.stringify(d)
+ invalidate();applyReqData(d,x);if(!d.task.trim()&&x.task.trim())d.task=x.task
+ const keep={txt:x.txt,task:x.task,...prevReqs},left=(keep.txt!==d.txt||keep.task!==d.task||Array.isArray(keep.reqs))&&!sameVersion(keep,d)?keep:null
+ try{replaceOther(x,left)}catch{const back=JSON.parse(before);Object.assign(d,blank(),back);applyReqData(d,back);note('Browseren har ikke plads til at skifte tjekliste. Begge udgaver er her stadig.');return}
+ save()
+ if(unsaved.has(idx)){const back=JSON.parse(before);Object.assign(d,blank(),back);applyReqData(d,back);try{if(left)replaceOther(left,x);else addOther(idx,x)}catch{}save();redraw();note('Browseren har ikke plads til at skifte tjekliste. Begge udgaver er her stadig.');return}
+ drawOther();redraw();note('Den anden tjekliste er valgt.')
 }
 function insertOther(){
  const x=shownOther
  if(!x||!others().some(y=>sameVersion(x,y)))return drawOther()
  const add=(a,b)=>[a,b].filter(v=>v.trim()).join('\n\n')
- const before=JSON.stringify(d)
- const hadCompetingReqs=Array.isArray(x.reqs)&&Array.isArray(d.reqs)&&reqSig(x)!==reqSig(d)
+ const before=JSON.stringify(d),hadCompetingReqs=Array.isArray(x.reqs)&&Array.isArray(d.reqs)&&reqSig(x)!==reqSig(d)
  invalidate()
  if(x.txt!==d.txt){
   if(d.free)d.txt=add(d.txt,x.txt)
@@ -812,11 +819,7 @@ function insertOther(){
   note('Browseren har ikke plads til at sætte den ind. Begge udgaver er her stadig.')
   return
  }
- if(hadCompetingReqs){
-  try{addOther(idx,{txt:d.txt,task:d.task,reqs:x.reqs,reqTask:x.reqTask||''})}
-  catch{note('Teksten er sat ind, men browseren havde ikke plads til at flytte den anden tjekliste. Den ligger stadig i den anden udgave.');redraw();return}
- }
- removeOther(x)
+ try{replaceOther(x,hadCompetingReqs?{txt:d.txt,task:d.task,reqs:x.reqs.map(cloneReq),reqTask:x.reqTask||''}:null)}catch{note('Teksten er sat ind, men browseren havde ikke plads til at rydde den anden udgave.')}
  drawOther();redraw()
  note('Den anden udgave er sat ind.')
 }
@@ -877,7 +880,7 @@ function splitAssignment(raw){
 }
 const viewReqs=doc=>Array.isArray(doc?.reqs)?doc.reqs:(doc?.task||'').trim()?splitAssignment(doc.task).map(text=>({text,done:false})):[]
 const isPhone=()=>/Android|iPhone|iPod|Mobile/i.test(navigator.userAgent||'')||(window.matchMedia?.('(max-width:600px) and (pointer:coarse)')?.matches??false)
-let reqEditMode=false
+let reqEditMode=false,reqEditOpen='',reqEditSig=''
 const announceReq=msg=>{const l=$('reqLive');if(!l)return;l.textContent='';if(msg)setTimeout(()=>{if($('reqLive'))$('reqLive').textContent=msg},20)}
 const activeReqHost=()=>($('simple').hidden?$('classic'):$('simple'))?.querySelector('[data-req-host]')||null
 function renderChecklistHtml(ctx='overview'){
@@ -898,16 +901,20 @@ function refreshReqHosts(focusSel=''){
 }
 function reqAct(action,k=-1){
  let focusSel='',msg=''
- if(action==='edit'){reqEditMode=true;refreshReqHosts('[data-req-edit-box]');return}
+ if(action==='edit'){reqEditMode=true;reqEditOpen=viewReqs(d).map(r=>r.text).join('\n');reqEditSig=reqSig(d);refreshReqHosts('[data-req-edit-box]');return}
  if(action==='cancel'){reqEditMode=false;refreshReqHosts('[data-req-edit]');return}
  if(action==='toggle'){
   if(!Array.isArray(d.reqs)){d.reqs=viewReqs(d).map(cloneReq);d.reqTask=d.task.trim()}
   if(!d.reqs[k])return
   d.reqs[k].done=!d.reqs[k].done;msg=d.reqs[k].text+(d.reqs[k].done?': afkrydset':': ikke afkrydset');focusSel='[data-req-cb="'+k+'"]'
  }else if(action==='save'){
-  const ta=activeReqHost()?.querySelector('[data-req-edit-box]'),old=viewReqs(d),used=new Set()
-  d.reqs=(ta?ta.value:'').split(/\r?\n/).map(s=>s.trim()).filter(Boolean).map(text=>{const hit=old.findIndex((r,i)=>!used.has(i)&&r.text===text);if(hit>=0){used.add(hit);return {text,done:!!old[hit].done}}return {text,done:false}})
-  d.reqTask=d.task.trim();reqEditMode=false;msg='Listen er gemt';focusSel='[data-req-edit]'
+  const ta=activeReqHost()?.querySelector('[data-req-edit-box]'),raw=ta?ta.value:''
+  if(raw===reqEditOpen){reqEditMode=false;refreshReqHosts('[data-req-edit]');return}
+  if(reqSig(d)!==reqEditSig)try{const old={txt:d.txt,task:d.task,...(Array.isArray(d.reqs)?{reqs:d.reqs.map(cloneReq),reqTask:d.reqTask||''}:{})};addOther(idx,old);replaced[idx]=old}catch{note('Listen er ændret i en anden fane, og browseren har ikke plads til begge.');return}
+  const old=viewReqs(d),lines=raw.split(/\r?\n/).map(s=>s.trim()).filter(Boolean),used=new Set(),out=new Array(lines.length)
+  lines.forEach((text,i)=>{if(old[i]?.text===text){used.add(i);out[i]={text,done:!!old[i].done}}})
+  lines.forEach((text,i)=>{if(out[i])return;let hit=old.findIndex((r,j)=>!used.has(j)&&r.text===text&&r.done);if(hit<0)hit=old.findIndex((r,j)=>!used.has(j)&&r.text===text);if(hit>=0){used.add(hit);out[i]={text,done:!!old[hit].done}}else out[i]={text,done:false}})
+  d.reqs=out;d.reqTask=d.task.trim();reqEditMode=false;msg='Listen er gemt';focusSel='[data-req-edit]'
  }else if(action==='reset'){
   if(Array.isArray(d.reqs)&&!confirm('Vil du lave listen igen? Dine afkrydsninger og rettelser nulstilles.'))return
   delete d.reqs;delete d.reqTask;reqEditMode=false;msg='Listen er lavet igen';focusSel='#reqTitle'
@@ -915,7 +922,7 @@ function reqAct(action,k=-1){
   if(Array.isArray(d.reqs)&&!confirm('Vil du fjerne listen?'))return
   delete d.reqs;delete d.reqTask;reqEditMode=false;msg='Listen er fjernet';focusSel='#reqTitle'
  }else return
- save();refreshReqHosts(focusSel);announceReq(msg)
+ save();refreshReqHosts(focusSel);announceReq(local?msg:'Browseren kan ikke gemme listen lige nu.')
 }
 function classicTaskInput(v){invalidate();d.task=v;save();refreshReqHosts()}
 function menu(){let n=0,h='',g=-1;data.forEach((v,i)=>{if(!v.name.toLowerCase().includes(query.value.toLowerCase().trim()))return
@@ -1358,7 +1365,7 @@ const easy=(()=>{
   taskAtOpen=d.task
   box('Din egen opgave','<label for="ownTask">Sæt opgaven fra din lærer ind her.</label><textarea class="space" id="ownTask" rows="5">'+esc(d.task)+'</textarea><p class="quiet space">Du beholder din tekst. Du får nye råd og sætningsstartere.</p><div class="erow space">'+b('Brug opgaven','setTask(true)','ink')+b('Brug øvelsen','setTask(false)','edge')+'</div>')
  }
- function setTask(on){readTabs();if(!on&&(d.task.trim()||$('ownTask').value.trim())&&!confirm('Vil du fjerne din egen opgave og bruge øvelsen? Det, du har skrevet i kladden, bliver stående.'))return;let q=on?$('ownTask').value.trim():'';if(on&&!q){$('ownTask').focus();return}if(q!==d.task){if(d.task!==taskAtOpen&&d.task.trim())try{const old={txt:d.txt,task:d.task,...(Array.isArray(d.reqs)?{reqs:d.reqs.map(cloneReq),reqTask:d.reqTask||''}:{})};addOther(idx,old);replaced[idx]=old}catch{note('Opgaven er ændret i en anden fane, og browseren har ikke plads til begge. Kopiér din opgave, og luk vinduet for at se den anden.');return}invalidate();d.task=q;d.checks={};if(!q){delete d.reqs;delete d.reqTask;reqEditMode=false}}if(!has(d.txt)){d.free=false;d.parts=['','','','']}pos=0;openWriter()}
+ function setTask(on){readTabs();if(!on&&(d.task.trim()||$('ownTask').value.trim())&&!confirm('Vil du fjerne din egen opgave'+(Array.isArray(d.reqs)?' og din tjekliste':'')+' og bruge øvelsen? Det, du har skrevet i kladden, bliver stående.'))return;let q=on?$('ownTask').value.trim():'';if(on&&!q){$('ownTask').focus();return}if(q!==d.task){if(d.task!==taskAtOpen&&d.task.trim())try{const old={txt:d.txt,task:d.task,...(Array.isArray(d.reqs)?{reqs:d.reqs.map(cloneReq),reqTask:d.reqTask||''}:{})};addOther(idx,old);replaced[idx]=old}catch{note('Opgaven er ændret i en anden fane, og browseren har ikke plads til begge. Kopiér din opgave, og luk vinduet for at se den anden.');return}invalidate();d.task=q;d.checks={};if(!q){delete d.reqs;delete d.reqTask;reqEditMode=false}}if(!has(d.txt)){d.free=false;d.parts=['','','','']}pos=0;openWriter()}
  function switchMode(){
   if(d.free&&d.txt!==join()){
    if(!confirm('Din tekst bliver lagt i første felt. Du kan selv flytte dele til de andre trin. Vil du fortsætte?'))return
