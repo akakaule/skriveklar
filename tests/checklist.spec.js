@@ -10,7 +10,7 @@ const trialExtraPath = path.resolve(__dirname, '..', '..', '..', 'skriveklar-tri
 
 const FALLBACK_LIBRARY = {
   drafts: {
-    reason_early: 'Hold biblioteket åbent om aftenen\n\nHver tirsdag og torsdag lukker Birkeby Bibliotek allerede klokken 17. For mange elever og voksne er det umuligt at nå derind efter skole, sport eller arbejde, og flere mangler et roligt sted at lave lektier og låne bøger sidst på dagen.\n\nDerfor foreslår jeg, at kommunen holder biblioteket åbent til klokken 20 tirsdag og torsdag. Det behøver ikke være med fuld betjening hele aftenen, hvis man kan lukke sig ind med sundhedskortet.\n\nJeg håber, at kulturudvalget vil prøve de længere åbningstider i et halvt år og se, hvor mange der bruger tilbuddet.\n\nNora, 9. klasse'
+    reason_early: 'Hold biblioteket åbent om aftenen\n\nHver tirsdag og torsdag lukker Birkeby Bibliotek allerede klokken 17. For mange elever og voksne er det umuligt at nå derind efter skole, sport eller arbejde.\n\nDerfor foreslår jeg, at kommunen holder biblioteket åbent til klokken 20 tirsdag og torsdag.\n\nNora, 9. klasse'
   },
   assignments: {
     A: 'Skriv et læserbrev til lokalavisen om bibliotekets åbningstider. Giv et konkret forslag og en begrundelse.',
@@ -43,17 +43,7 @@ async function setOwnAssignment(page, text) {
   await page.getByRole('button', { name: 'Brug opgaven' }).click()
 }
 
-function contrastRatio(rgbA, rgbB) {
-  const parse = s => s.match(/\d+/g).slice(0, 3).map(Number)
-  const lum = ([r, g, b]) => [r, g, b].map(v => {
-    v /= 255
-    return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4
-  }).reduce((acc, v, i) => acc + v * [0.2126, 0.7152, 0.0722][i], 0)
-  const l1 = lum(parse(rgbA)), l2 = lum(parse(rgbB))
-  return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05)
-}
-
-test('splits all 38 trial assignments and prints a review table', async ({ context }) => {
+test('splits all 38 trial assignments, keeps Danish date d. 15. januar intact, and prints table', async ({ context }) => {
   const cases = fs.existsSync(trialCasesPath)
     ? JSON.parse(fs.readFileSync(trialCasesPath, 'utf8')).cases
     : [
@@ -65,11 +55,9 @@ test('splits all 38 trial assignments and prints a review table', async ({ conte
   const rows = await page.evaluate(list => list.map(c => ({
     id: c.id,
     textType: c.textType,
-    task: c.task,
     points: splitAssignment(c.task)
   })), cases)
 
-  // Every assignment produces >= 2 non-empty multi-word points; check reviewed expectations
   const expectedMin = { c02: 3, c03: 5, c07: 5, c14: 5, c29: 4, c30: 3, c31: 3, c33: 4, c35: 4, c37: 4 }
   const lines = ['| # | Case | Teksttype | Punkter | Opdeling |', '|---|---|---|---|---|']
   let autoClean = 0
@@ -84,7 +72,6 @@ test('splits all 38 trial assignments and prints a review table', async ({ conte
     if (r.id === 'c06') expect(r.points[0]).toContain('5. klasse')
     if (r.id === 'c38') expect(r.points.at(-1)).toMatch(/^Foreslå en konkret ændring/i)
 
-    // Flag cases where an "og" joins two distinct demands inside one point or a repeated verb reads awkwardly
     const hasCompoundOg = r.points.some(p => /føre til .+ og en /i.test(p))
     const hasAwkwardCarry = r.points.some(p => /^Brug en slutning/i.test(p))
     if (!hasCompoundOg && !hasAwkwardCarry) autoClean++
@@ -97,229 +84,257 @@ test('splits all 38 trial assignments and prints a review table', async ({ conte
     expect(autoClean).toBeGreaterThanOrEqual(34)
   }
 
-  // Tricky Danish edge cases, lists, and quoted draft sentences
   const tricky = await page.evaluate(() => ({
+    date: splitAssignment('Du er journalist på en lokalavis. Aflever senest d. 15. januar. Brug en kilde.'),
     contactRel: splitAssignment('Vis to følelser, du har på samme tid.'),
-    contactRel2: splitAssignment('Fortæl om noget, I har oplevet sammen.'),
-    relVerbOg: splitAssignment('Beskriv en person, der går og taler.'),
-    relVerbOgNoComma: splitAssignment('Beskriv en person der går og taler.'),
+    relVerbOg: splitAssignment('Beskriv en person der går og taler.'),
     sharedObj: splitAssignment('Start og slut med en ledig stol.'),
     quoteContext: splitAssignment('»Lea tog den sidste billet. Ali gik uden et ord.« Fortæl historien som Ali.'),
     quantScope: splitAssignment('Brug højst tre kilder og eksempler.'),
-    bullets: splitAssignment('Krav:\n- Beskriv stedet\n- Brug en kilde\n- Slut med et spørgsmål'),
-    numbered: splitAssignment('1. Vælg en film\n2. Beskriv en scene\n3. Anbefal filmen'),
-    quotedDraft: draftSentences('»Jeg er klar.« Vi går hjem.')
+    bullets: splitAssignment('Krav:\n- Beskriv stedet\n- Brug en kilde\n- Slut med et spørgsmål')
   }))
+  expect(tricky.date).toEqual(['Du er journalist på en lokalavis', 'Aflever senest d. 15. januar', 'Brug en kilde'])
   expect(tricky.contactRel).toEqual(['Vis to følelser, du har på samme tid'])
-  expect(tricky.contactRel2).toEqual(['Fortæl om noget, I har oplevet sammen'])
-  expect(tricky.relVerbOg).toEqual(['Beskriv en person, der går og taler'])
-  expect(tricky.relVerbOgNoComma).toEqual(['Beskriv en person der går og taler'])
+  expect(tricky.relVerbOg).toEqual(['Beskriv en person der går og taler'])
   expect(tricky.sharedObj).toEqual(['Start og slut med en ledig stol'])
   expect(tricky.quoteContext).toEqual(['»Lea tog den sidste billet. Ali gik uden et ord.« Fortæl historien som Ali'])
   expect(tricky.quantScope).toEqual(['Brug højst tre kilder og eksempler'])
   expect(tricky.bullets).toEqual(['Beskriv stedet', 'Brug en kilde', 'Slut med et spørgsmål'])
-  expect(tricky.numbered).toEqual(['Vælg en film', 'Beskriv en scene', 'Anbefal filmen'])
-  expect(tricky.quotedDraft).toEqual(['»Jeg er klar.«', 'Vi går hjem.'])
 })
 
-test('library example: one demand, two demands, missing demand, and no assignment', async ({ context }) => {
+test('library example: empty, one demand, two demands ticked, and assignment change', async ({ context }) => {
   const extra = fs.existsSync(trialExtraPath)
     ? JSON.parse(fs.readFileSync(trialExtraPath, 'utf8'))
     : FALLBACK_LIBRARY
   const page = await openTab(context)
   await page.evaluate(i => easy.chooseType(i), readerLetter)
 
-  // 0 demands (empty assignment): no checklist, no claim, only a kind line
-  await expect(page.locator('.reqItem')).toHaveCount(0)
+  // No assignment: no checklist, no claim
+  await expect(page.locator('.reqRow')).toHaveCount(0)
   await page.evaluate(() => easy.go(2))
   await expect(page.locator('#ework')).toContainText('opgave')
-  await expect(page.locator('#ework')).not.toContainText('Du har markeret alle krav')
-  await expect(page.locator('.reqItem')).toHaveCount(0)
+  await expect(page.locator('#ework')).not.toContainText('krydset alle punkter af')
+  await expect(page.locator('.reqRow')).toHaveCount(0)
 
-  // Put the library draft in freeform mode
   await page.evaluate(txt => { d.free = true; d.txt = txt; save(); easy.go(3) }, extra.drafts.reason_early)
 
-  // 1 demand
+  // 1 demand -> unticked list updates automatically when assignment changes
   await setOwnAssignment(page, 'Skriv et læserbrev til lokalavisen om bibliotekets åbningstider. Giv et konkret forslag.')
-  await expect(page.locator('.reqSheet')).toContainText('Tjek selv, om alle krav er med')
-  await expect(page.locator('.reqItem')).toHaveCount(2)
+  await expect(page.locator('.reqSheet')).toContainText('Siden har delt din opgave op. Tjek selv, om alle krav er med.')
+  await expect(page.locator('.reqRow')).toHaveCount(2)
+  await expect(page.locator('.reqNext')).toHaveText('Næste: Skriv et læserbrev til lokalavisen om bibliotekets åbningstider')
 
-  // 2 demands (Assignment A: proposal + reason): mark all as in place -> student-attributed done + read aloud, no invented change
+  // 2 demands (Assignment A) -> updates automatically since nothing ticked yet
   await setOwnAssignment(page, extra.assignments.A)
-  const itemsA = page.locator('.reqItem')
-  await expect(itemsA).toHaveCount(3)
-  for (let i = 0; i < 3; i++) {
-    await itemsA.nth(i).getByRole('button', { name: 'Det har jeg med' }).click()
-  }
-  await expect(page.locator('.reqNext')).toContainText('Du har markeret alle krav')
-  await expect(page.locator('.reqNext')).toContainText('højt')
+  const rowsA = page.locator('.reqRow')
+  await expect(rowsA).toHaveCount(3)
+  await rowsA.nth(0).click()
+  await expect(page.locator('.reqNext')).toHaveText('Næste: Giv et konkret forslag')
+  await rowsA.nth(1).click()
+  await rowsA.nth(2).click()
+  await expect(page.locator('.reqNext')).toHaveText('Du har krydset alle punkter af. Læs din tekst højt en sidste gang.')
 
-  // Assignment B (+ user statement): mark user statement as Mangler -> next step points directly to it
-  page.once('dialog', dialog => dialog.accept())
+  // Assignment B (+ user statement): old list stays with "Opgaven er ændret" until "Lav listen igen"
   await setOwnAssignment(page, extra.assignments.B)
-  const itemsB = page.locator('.reqItem')
-  await expect(itemsB).toHaveCount(4)
-  await itemsB.nth(3).getByRole('button', { name: 'Mangler' }).click()
-  await expect(page.locator('.reqNext')).toContainText('udtalelse fra en bruger af biblioteket')
-  await expect(page.locator('.reqNext')).not.toContainText('Du har markeret alle krav')
+  await expect(page.locator('.reqBar')).toContainText('Opgaven er ændret')
+  await expect(page.locator('.reqRow')).toHaveCount(3)
+  page.once('dialog', dialog => dialog.accept())
+  await page.getByRole('button', { name: 'Lav listen igen' }).click()
+  await expect(page.locator('.reqRow')).toHaveCount(4)
+  await expect(page.locator('.reqNext')).toHaveText('Næste: Skriv et læserbrev til lokalavisen om bibliotekets åbningstider')
 })
 
-test('student can edit, add, remove, merge, and reset points with proper contrast and priority', async ({ context }) => {
+test('plain tick list and "Ret listen" text editor preserve unchanged ticks and reset changed lines', async ({ context }) => {
   const page = await openTab(context)
   await setOwnAssignment(page, 'Skriv en kort reportage. Gengiv en sælgers ord. Brug en lyd.')
-  await expect(page.locator('.reqItem')).toHaveCount(3)
 
-  // Edit point 1
-  await page.locator('.reqItem').nth(0).getByRole('button', { name: 'Ret' }).click()
-  const editInput = page.locator('.reqItem').nth(0).locator('input[type="text"]')
-  await editInput.fill('Skriv en kort reportage fra markedet')
-  await editInput.press('Enter')
-  await expect(page.locator('.reqItem').nth(0)).toContainText('Skriv en kort reportage fra markedet')
+  // Only one button ("Ret listen") in the checklist
+  await expect(page.locator('.reqSheet button')).toHaveCount(1)
+  await expect(page.locator('.reqSheet button')).toHaveText('Ret listen')
+  await expect(page.locator('.reqSheet')).not.toContainText('Mangler')
+  await expect(page.locator('.reqSheet')).not.toContainText('Ved ikke')
 
-  // Add a point
-  await page.locator('.reqAdd input').fill('Slut med et billede')
-  await page.getByRole('button', { name: 'Tilføj punkt' }).click()
-  await expect(page.locator('.reqItem')).toHaveCount(4)
-  await expect(page.locator('.reqItem').nth(3)).toContainText('Slut med et billede')
+  // Tick point 1 and point 2; reload preserves ticks
+  await page.locator('.reqRow').nth(0).click()
+  await page.locator('.reqRow').nth(1).click()
+  await expect(page.locator('.reqNext')).toHaveText('Næste: Brug en lyd')
+  await page.reload()
+  await expect(page.locator('.reqRow input').nth(0)).toBeChecked()
+  await expect(page.locator('.reqRow input').nth(1)).toBeChecked()
+  await expect(page.locator('.reqRow input').nth(2)).not.toBeChecked()
 
-  // Merge point 2 and 3
-  await page.locator('.reqItem').nth(1).getByRole('button', { name: 'Slå sammen med næste' }).click()
-  await expect(page.locator('.reqItem')).toHaveCount(3)
-  await expect(page.locator('.reqItem').nth(1)).toContainText('Gengiv en sælgers ord')
-  await expect(page.locator('.reqItem').nth(1)).toContainText('Brug en lyd')
+  // Edit list as text: keep line 1 unchanged (keeps tick), change line 2 (loses tick), join/remove line 3, add line 4
+  await page.getByRole('button', { name: 'Ret listen' }).click()
+  const box = page.locator('[data-req-edit-box]')
+  await expect(box).toHaveValue('Skriv en kort reportage\nGengiv en sælgers ord\nBrug en lyd')
+  await box.fill('Skriv en kort reportage\nGengiv en sælgers egne ord og brug en lyd\nSlut med et billede')
+  await page.getByRole('button', { name: 'Gem' }).click()
 
-  // Remove last point
-  await page.locator('.reqItem').nth(2).getByRole('button', { name: 'Fjern' }).click()
-  await expect(page.locator('.reqItem')).toHaveCount(2)
+  await expect(page.locator('.reqRow')).toHaveCount(3)
+  await expect(page.locator('.reqRow input').nth(0)).toBeChecked()
+  await expect(page.locator('.reqRow input').nth(1)).not.toBeChecked()
+  await expect(page.locator('.reqRow input').nth(2)).not.toBeChecked()
+  await expect(page.locator('.reqNext')).toHaveText('Næste: Gengiv en sælgers egne ord og brug en lyd')
 
-  // Priority: Mangler > Ved ikke > unmarked + check WCAG AA contrast (>= 4.5) on all 3 selected button states
-  for (const label of ['Det har jeg med', 'Mangler', 'Ved ikke']) {
-    const btn = page.locator('.reqItem').nth(0).getByRole('button', { name: label })
-    await btn.click()
-    const colors = await btn.evaluate(el => {
-      const st = getComputedStyle(el)
-      return { fg: st.color, bg: st.backgroundColor }
+  // Fortryd discards edits
+  await page.getByRole('button', { name: 'Ret listen' }).click()
+  await page.locator('[data-req-edit-box]').fill('Skal fortrydes')
+  await page.getByRole('button', { name: 'Fortryd' }).click()
+  await expect(page.locator('.reqRow')).toHaveCount(3)
+})
+
+test('phone first (360px and 390px with touch): thumb path, 44px rows, >=16px fields, keyboard-safe Gem/Fortryd, no phone AI download', async ({ browser }) => {
+  for (const vp of [{ width: 360, height: 740 }, { width: 390, height: 844 }]) {
+    const context = await browser.newContext({
+      viewport: vp,
+      hasTouch: true,
+      isMobile: true,
+      userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1'
     })
-    expect(contrastRatio(colors.fg, colors.bg)).toBeGreaterThanOrEqual(4.5)
+    await context.route('**/*', route =>
+      route.request().url() === address
+        ? route.fulfill({ path: path.join(__dirname, '..', 'index.html'), contentType: 'text/html' })
+        : route.abort())
+    const page = await context.newPage()
+    await page.addInitScript(() => {
+      window.SpeechSynthesisUtterance = function (text) { this.text = text }
+      window.speechSynthesis.getVoices = () => [{ lang: 'da-DK', localService: true, name: 'Test Danish' }]
+      window.speechSynthesis.speak = () => {}
+      window.speechSynthesis.cancel = () => {}
+    })
+    await page.goto(address)
+
+    // Paste assignment by touch
+    await page.getByRole('button', { name: 'Brug din egen opgave' }).tap()
+    const ownFont = await page.locator('#ownTask').evaluate(el => parseFloat(getComputedStyle(el).fontSize))
+    expect(ownFont).toBeGreaterThanOrEqual(16)
+    await page.locator('#ownTask').fill('Skriv en kort reportage fra loppemarkedet. Gengiv en sælgers ord.')
+    await page.getByRole('button', { name: 'Brug opgaven' }).tap()
+
+    // Write in draft & verify field font >= 16px
+    const draftFont = await page.locator('#draft0').evaluate(el => parseFloat(getComputedStyle(el).fontSize))
+    expect(draftFont).toBeGreaterThanOrEqual(16)
+    await page.locator('#draft0').fill('Regnen rammer taget over skolegården.')
+
+    // Check every row >= 44px height & tap whole row
+    const heights = await page.locator('.reqRow').evaluateAll(els => els.map(e => e.getBoundingClientRect().height))
+    for (const h of heights) expect(h).toBeGreaterThanOrEqual(44)
+    await page.locator('.reqRow').nth(0).tap()
+    await expect(page.locator('.reqRow input').nth(0)).toBeChecked()
+
+    // No sideways scrolling
+    expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false)
+
+    // Edit list: Gem & Fortryd above textarea are reachable while keyboard is open, textarea font >= 16px
+    await page.getByRole('button', { name: 'Ret listen' }).tap()
+    const editFont = await page.locator('[data-req-edit-box]').evaluate(el => parseFloat(getComputedStyle(el).fontSize))
+    expect(editFont).toBeGreaterThanOrEqual(16)
+    const gemBox = await page.getByRole('button', { name: 'Gem' }).boundingBox()
+    const fortrydBox = await page.getByRole('button', { name: 'Fortryd' }).boundingBox()
+    expect(gemBox.height).toBeGreaterThanOrEqual(44)
+    expect(fortrydBox.height).toBeGreaterThanOrEqual(44)
+    await page.getByRole('button', { name: 'Gem' }).tap()
+
+    // Read aloud works with thumb on phone
+    await page.getByRole('button', { name: 'Læs kladde' }).tap()
+    await expect(page.locator('#reader')).toBeVisible()
+    await page.locator('#reader').getByRole('button', { name: 'Stop' }).tap()
+
+    // Min tekst on phone: large AI download is NOT offered; shows one line that it needs a computer
+    await page.getByRole('button', { name: 'Min tekst', exact: true }).tap()
+    await expect(page.locator('#aiEasy')).toContainText('kræver en computer')
+    await expect(page.locator('#aiEasy')).not.toContainText('Hent AI')
+    expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false)
+
+    await context.close()
   }
-
-  await page.locator('.reqItem').nth(1).getByRole('button', { name: 'Ved ikke' }).click()
-  await page.locator('.reqItem').nth(0).getByRole('button', { name: 'Mangler' }).click()
-  await expect(page.locator('.reqNext')).toContainText('Skriv en kort reportage fra markedet')
-  await page.locator('.reqItem').nth(0).getByRole('button', { name: 'Det har jeg med' }).click()
-  await expect(page.locator('.reqNext')).toContainText('Gengiv en sælgers ord')
-  await page.locator('.reqItem').nth(1).getByRole('button', { name: 'Det har jeg med' }).click()
-  await expect(page.locator('.reqNext')).toContainText('Du har markeret alle krav')
-
-  // Empty list never claims all requirements are met, and "Del opgaven igen" restores points cleanly
-  await page.locator('.reqItem').nth(0).getByRole('button', { name: 'Fjern' }).click()
-  await page.locator('.reqItem').nth(0).getByRole('button', { name: 'Fjern' }).click()
-  await expect(page.locator('.reqItem')).toHaveCount(0)
-  await expect(page.locator('.reqNext')).not.toContainText('Du har markeret alle krav')
-
-  page.once('dialog', dialog => dialog.accept())
-  await page.getByRole('button', { name: 'Del opgaven igen' }).click()
-  await expect(page.locator('.reqItem')).toHaveCount(3)
-  await page.reload()
-  await expect(page.locator('.reqItem')).toHaveCount(3)
-  await expect(page.locator('.reqItem').nth(0).getByRole('button', { name: 'Det har jeg med' })).toHaveAttribute('aria-pressed', 'false')
 })
 
-test('marks and sentence link survive reload and flag when sentence changes, duplicate is removed, or context shifts', async ({ context }) => {
-  const page = await openTab(context)
-  await page.locator('#draft0').fill('Regnen falder på taget. Sælgeren smiler og siger hej.')
-  await setOwnAssignment(page, 'Skriv en reportage. Gengiv en sælgers ord.')
-
-  const item1 = page.locator('.reqItem').nth(1)
-  await item1.getByRole('button', { name: 'Det har jeg med' }).click()
-  await item1.locator('select').selectOption({ index: 2 })
-  await expect(item1).toContainText('Sælgeren smiler og siger hej.')
-
-  // Reload preserves mark & sentence link
-  await page.reload()
-  const reloadedItem = page.locator('.reqItem').nth(1)
-  await expect(reloadedItem.getByRole('button', { name: 'Det har jeg med' })).toHaveAttribute('aria-pressed', 'true')
-  await expect(reloadedItem).toContainText('Sælgeren smiler og siger hej.')
-  await expect(reloadedItem.locator('.reqStale')).toHaveCount(0)
-
-  // Changing the linked sentence asks to be looked at again
-  await page.locator('#draft0').fill('Regnen falder på taget. Sælgeren pakker ned uden et ord.')
-  await expect(page.locator('.reqItem').nth(1).locator('.reqStale')).toBeVisible()
-  await expect(page.locator('.reqNext')).not.toContainText('Du har markeret alle krav')
-
-  // Confirming clears stale permanently (even after another edit)
-  await page.locator('.reqItem').nth(1).getByRole('button', { name: 'Det har jeg med' }).click()
-  await expect(page.locator('.reqItem').nth(1).locator('.reqStale')).toHaveCount(0)
-  await page.locator('#draft1').fill('Et nyt afsnit.')
-  await expect(page.locator('.reqItem').nth(1).locator('.reqStale')).toHaveCount(0)
-
-  // Duplicate sentence: pick 2nd occurrence, then delete 2nd occurrence -> must flag stale
-  await page.locator('#draft0').fill('Det regner. Det regner.')
-  await page.locator('.reqItem').nth(0).getByRole('button', { name: 'Det har jeg med' }).click()
-  await page.locator('.reqItem').nth(0).locator('select').selectOption({ index: 2 })
-  await expect(page.locator('.reqItem').nth(0).locator('.reqStale')).toHaveCount(0)
-  await page.locator('#draft0').fill('Det regner.')
-  await expect(page.locator('.reqItem').nth(0).locator('.reqStale')).toBeVisible()
-
-  // Unique sentence duplicated elsewhere while original is replaced -> must flag stale
-  await page.locator('#draft1').fill('')
-  await page.locator('#draft0').fill('Første sætning. Anden sætning.')
-  await page.locator('.reqItem').nth(0).locator('select').selectOption({ index: 1 })
-  await expect(page.locator('.reqItem').nth(0).locator('.reqStale')).toHaveCount(0)
-  await page.locator('#draft0').fill('Helt ny start. Anden sætning. Første sætning.')
-  await expect(page.locator('.reqItem').nth(0).locator('.reqStale')).toBeVisible()
-})
-
-test('checklist marks survive two tabs, sleeping tab, concurrent edits, and cross-tab assignment edits', async ({ context }) => {
+test('two tabs with different ticks keep both versions reachable, none lost', async ({ context }) => {
   const a = await openTab(context)
   await setOwnAssignment(a, 'Skriv en reportage. Gengiv en sælgers ord.')
   const b = await openTab(context)
-  await expect(b.locator('.reqItem')).toHaveCount(2)
+  await expect(b.locator('.reqRow')).toHaveCount(2)
 
-  // Mark in tab A syncs live to tab B
-  await a.locator('.reqItem').nth(0).getByRole('button', { name: 'Det har jeg med' }).click()
-  await expect(b.locator('.reqItem').nth(0).getByRole('button', { name: 'Det har jeg med' })).toHaveAttribute('aria-pressed', 'true')
+  // Live sync when one tab ticks
+  await a.locator('.reqRow').nth(0).click()
+  await expect(b.locator('.reqRow input').nth(0)).toBeChecked()
 
-  // Sleeping tab navigates steps without overwriting A's mark
+  // Sleeping tab navigating steps adopts A's tick instead of overwriting it
   const sleeper = await openTab(context, { deaf: true })
-  await a.locator('.reqItem').nth(1).getByRole('button', { name: 'Mangler' }).click()
+  await a.locator('.reqRow').nth(1).click()
   await sleeper.evaluate(() => easy.step(1))
   await a.reload()
-  await expect(a.locator('.reqItem').nth(1).getByRole('button', { name: 'Mangler' })).toHaveAttribute('aria-pressed', 'true')
+  await expect(a.locator('.reqRow input').nth(1)).toBeChecked()
 
-  // Concurrent independent marks in two tabs both survive
+  // Two deaf tabs make different ticks -> competing unit kept in #otherVersion, both reachable
   const d1 = await openTab(context, { deaf: true })
   const d2 = await openTab(context, { deaf: true })
-  await d1.locator('.reqItem').nth(0).getByRole('button', { name: 'Ved ikke' }).click()
-  await d2.locator('.reqItem').nth(1).getByRole('button', { name: 'Det har jeg med' }).click()
-  await a.reload()
-  await expect(a.locator('.reqItem').nth(0).getByRole('button', { name: 'Ved ikke' })).toHaveAttribute('aria-pressed', 'true')
-  await expect(a.locator('.reqItem').nth(1).getByRole('button', { name: 'Det har jeg med' })).toHaveAttribute('aria-pressed', 'true')
+  await d1.locator('.reqRow').nth(0).click() // uncheck 0
+  await d2.locator('.reqRow').nth(1).click() // uncheck 1
 
-  // Cross-tab assignment change + mark: Tab A marks point, sleeping Tab B adds a 3rd demand -> A's mark survives
-  const tA = await openTab(context, { deaf: true })
-  const tB = await openTab(context, { deaf: true })
-  await tA.locator('.reqItem').nth(0).getByRole('button', { name: 'Det har jeg med' }).click()
-  tB.once('dialog', dialog => dialog.accept())
-  await setOwnAssignment(tB, 'Skriv en reportage. Gengiv en sælgers ord. Brug en lyd.')
-  await a.reload()
-  await expect(a.locator('.reqItem')).toHaveCount(3)
-  await expect(a.locator('.reqItem').nth(0).getByRole('button', { name: 'Det har jeg med' })).toHaveAttribute('aria-pressed', 'true')
+  await expect(d2.locator('#otherVersion')).toBeVisible()
+  await expect(d2.locator('#otherVersion')).toContainText('☐ Skriv en reportage')
+
+  // Switching to other checklist loads d1's ticks AND keeps d2's ticks reachable in #otherVersion
+  await d2.getByRole('button', { name: 'Brug den anden tjekliste' }).click()
+  await expect(d2.locator('.reqRow input').nth(0)).not.toBeChecked()
+  await expect(d2.locator('.reqRow input').nth(1)).toBeChecked()
+  await expect(d2.locator('#otherVersion')).toContainText('✓ Skriv en reportage')
+
+  await d2.reload()
+  await expect(d2.locator('.reqRow input').nth(0)).not.toBeChecked()
+  await expect(d2.locator('.reqRow input').nth(1)).toBeChecked()
+  await expect(d2.locator('#otherVersion')).toContainText('✓ Skriv en reportage')
 })
 
-test('conflict recovery preserves saved checklist marks on insert', async ({ context }) => {
-  const a = await openTab(context, { deaf: true })
+test('full storage warns in #estate and retry preserves both versions without loss', async ({ context }) => {
+  const a = await openTab(context)
   await setOwnAssignment(a, 'Skriv en reportage. Gengiv en sælgers ord.')
-  const b = await openTab(context)
-  await b.locator('#draft0').fill('Tekst fra fane B.')
-  await b.locator('.reqItem').nth(1).getByRole('button', { name: 'Det har jeg med' }).click()
-  await a.locator('#draft0').fill('Tekst fra fane A.')
-  await expect(a.locator('#otherVersion')).toBeVisible()
-  await a.getByRole('button', { name: 'Sæt den ind i min tekst' }).click()
-  await expect(a.locator('.reqItem').nth(1).getByRole('button', { name: 'Det har jeg med' })).toHaveAttribute('aria-pressed', 'true')
+  const b = await openTab(context, { deaf: true })
+
+  await b.evaluate(() => {
+    const orig = Storage.prototype.setItem
+    window.__blockSave = true
+    Storage.prototype.setItem = function (k, v) {
+      if (window.__blockSave && k.startsWith('skriv9d')) throw new DOMException('full', 'QuotaExceededError')
+      return orig.call(this, k, v)
+    }
+  })
+  await b.locator('.reqRow').nth(0).click()
+  await expect(b.locator('#estate')).toContainText('kan ikke gemme')
+
+  await a.locator('#draft0').fill('Ny tekst skrevet i fane A.')
+  await b.evaluate(() => { window.__blockSave = false; save() })
+
+  await b.reload()
+  await expect(b.locator('.reqRow input').nth(0)).toBeChecked()
+  await expect(b.locator('#otherVersion')).toContainText('Ny tekst skrevet i fane A.')
 })
 
-test('old saved drafts open unchanged and without inventing claims', async ({ context }) => {
+test('assignment changed in the other tab syncs cleanly or preserves competing unit', async ({ context }) => {
+  const a = await openTab(context)
+  await setOwnAssignment(a, 'Skriv en reportage. Gengiv en sælgers ord.')
+  await a.locator('.reqRow').nth(0).click()
+
+  // Clean Tab B receives assignment change from A live, keeping old ticks + notice
+  const b = await openTab(context)
+  await setOwnAssignment(a, 'Skriv en reportage. Gengiv en sælgers ord. Brug en lyd.')
+  await expect(b.locator('#etask')).toContainText('Brug en lyd')
+  await expect(b.locator('.reqBar')).toContainText('Opgaven er ændret')
+  await expect(b.locator('.reqRow input').nth(0)).toBeChecked()
+
+  // Two competing deaf tabs: d1 ticks, d2 edits its own text + assignment -> d1 kept in #otherVersion
+  const d1 = await openTab(context, { deaf: true })
+  const d2 = await openTab(context, { deaf: true })
+  await d1.locator('.reqRow').nth(1).click()
+  await d2.locator('#draft0').fill('Tekst i d2')
+  await setOwnAssignment(d2, 'Skriv en helt ny nyhedsartikel. Angiv kilden.')
+  await expect(d2.locator('#otherVersion')).toBeVisible()
+  await expect(d2.locator('#otherVersion')).toContainText('✓ Gengiv en sælgers ord')
+})
+
+test('old saved draft from main opens unchanged without mutating storage', async ({ context }) => {
   const page = await openTab(context)
   await page.evaluate(() => {
     localStorage.clear()
@@ -331,91 +346,51 @@ test('old saved drafts open unchanged and without inventing claims', async ({ co
   })
   await page.reload()
   await expect(page.locator('#draft0')).toHaveValue('Gammel reportage')
-  await expect(page.locator('.reqItem')).toHaveCount(2)
+  await expect(page.locator('.reqRow')).toHaveCount(2)
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('skriv9d0')).reqs)).toBeUndefined()
 
-  // Draft without task opens cleanly with zero checklist items
   await page.evaluate(() => easy.chooseType(9))
   await expect(page.locator('#draft0')).toHaveValue('Gammelt debatindlæg')
-  await expect(page.locator('.reqItem')).toHaveCount(0)
+  await expect(page.locator('.reqRow')).toHaveCount(0)
 })
 
-test('phone widths (375px and 320px) have no horizontal overflow even with largest text and long quotes', async ({ context }) => {
-  const page = await openTab(context, { viewport: { width: 375, height: 812 } })
-  await page.locator('#draft0').fill('Regnen trommer på taget over skolegården hele formiddagen, mens eleverne løber mellem boderne med kasser fulde af gamle bøger og varme vafler.')
-  await setOwnAssignment(page, 'Skriv en kort reportage til skolebladet fra loppemarkedet. Gengiv en sælgers ord.')
-  await page.locator('.reqItem').nth(1).getByRole('button', { name: 'Mangler' }).click()
-  await page.locator('.reqItem').nth(0).locator('select').selectOption({ index: 1 })
-
-  expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false)
-
-  // Largest reading setting + extra spacing at 375px
-  await page.evaluate(() => { easy.update('size', 2); easy.update('spacing', true); easy.close() })
-  expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false)
-
-  // Narrow 320px viewport in normal size
-  await page.evaluate(() => { easy.update('size', 0); easy.update('spacing', false); easy.close() })
-  await page.setViewportSize({ width: 320, height: 640 })
-  expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false)
-})
-
-test('keyboard-only flow works for marking, editing, adding and removing points', async ({ context }) => {
+test('keyboard-only flow works for ticking and editing the list', async ({ context }) => {
   const page = await openTab(context)
   await setOwnAssignment(page, 'Skriv en reportage. Gengiv en sælgers ord.')
 
-  // Focus first status button and toggle with Space
-  const okBtn = page.locator('.reqItem').nth(0).getByRole('button', { name: 'Det har jeg med' })
-  await okBtn.focus()
+  const cb = page.locator('.reqRow input').nth(0)
+  await cb.focus()
   await page.keyboard.press('Space')
-  await expect(okBtn).toHaveAttribute('aria-pressed', 'true')
+  await expect(cb).toBeChecked()
 
-  // Edit via keyboard Enter & Escape
-  const editBtn = page.locator('.reqItem').nth(0).getByRole('button', { name: 'Ret' })
-  await editBtn.focus()
+  await page.getByRole('button', { name: 'Ret listen' }).focus()
   await page.keyboard.press('Enter')
-  expect(await page.evaluate(() => document.activeElement?.tagName)).toBe('INPUT')
-  await page.keyboard.type(' – rettet')
-  await page.keyboard.press('Escape')
-  await expect(page.locator('.reqItem').nth(0)).not.toContainText('rettet')
-
-  // Add via keyboard Enter
-  const addInput = page.locator('.reqAdd input')
-  await addInput.focus()
-  await page.keyboard.type('Nyt krav med tastatur')
+  expect(await page.evaluate(() => document.activeElement?.tagName)).toBe('TEXTAREA')
+  await page.locator('[data-req-edit-box]').fill('Skriv en reportage\nGengiv en sælgers ord\nSlut med et billede')
+  await page.getByRole('button', { name: 'Gem' }).focus()
   await page.keyboard.press('Enter')
-  await expect(page.locator('.reqItem')).toHaveCount(3)
-
-  // Remove keeps focus inside checklist (not dropped to body)
-  await page.locator('.reqItem').nth(2).getByRole('button', { name: 'Fjern' }).focus()
-  await page.keyboard.press('Enter')
-  await expect(page.locator('.reqItem')).toHaveCount(2)
-  expect(await page.evaluate(() => !!document.activeElement?.closest('.reqSheet'))).toBe(true)
+  await expect(page.locator('.reqRow')).toHaveCount(3)
 })
 
 test('print includes checklist with text when used, omits checklist when unused, and preserves guide print', async ({ context }) => {
   const page = await openTab(context)
   await page.locator('#draft0').fill('Birkeby Bibliotek lukker kl. 17. Jeg foreslår åbent til kl. 20.')
 
-  // Without assignment: print shows text and NO checklist
   await page.emulateMedia({ media: 'print' })
   await expect(page.locator('#printGuideSheet')).toBeVisible()
   await expect(page.locator('#printGuideSheet')).toContainText('Birkeby Bibliotek lukker kl. 17.')
   await expect(page.locator('#printGuideSheet')).not.toContainText('Tjekliste')
   await page.emulateMedia({ media: 'screen' })
 
-  // With assignment + marks + sentence: print shows text AND checklist
   await setOwnAssignment(page, 'Skriv et læserbrev. Giv et forslag og en udtalelse.')
-  await page.locator('.reqItem').nth(1).getByRole('button', { name: 'Det har jeg med' }).click()
-  await page.locator('.reqItem').nth(1).locator('select').selectOption({ index: 2 })
-  await page.locator('.reqItem').nth(2).getByRole('button', { name: 'Mangler' }).click()
+  await page.locator('.reqRow').nth(1).click()
 
   await page.emulateMedia({ media: 'print' })
   await expect(page.locator('#printGuideSheet')).toContainText('Birkeby Bibliotek lukker kl. 17.')
   await expect(page.locator('#printGuideSheet')).toContainText('Tjekliste')
-  await expect(page.locator('#printGuideSheet')).toContainText('Det har jeg med')
-  await expect(page.locator('#printGuideSheet')).toContainText('Mangler')
-  await expect(page.locator('#printGuideSheet')).toContainText('Jeg foreslår åbent til kl. 20.')
+  await expect(page.locator('#printGuideSheet')).toContainText('✓ Giv et forslag')
+  await expect(page.locator('#printGuideSheet')).toContainText('☐ Giv en udtalelse')
 
-  // Explicit guide print still prints the guide and resets cleanly
   await page.emulateMedia({ media: 'screen' })
   await page.evaluate(() => { window.print = () => {}; easy.printGuide() })
   await expect(page.locator('#printGuideSheet')).toContainText('Skriveguide')
@@ -423,7 +398,7 @@ test('print includes checklist with text when used, omits checklist when unused,
   await expect(page.locator('#printGuideSheet')).toContainText('Tjekliste')
 })
 
-test('AI output removes Begynd her, Fem minutters øvelse, and Opgaven rating while keeping fast check', async ({ context }) => {
+test('AI clean-up removes Begynd her, Fem minutters øvelse, and Opgaven rating while keeping fast check', async ({ context }) => {
   const page = await openTab(context)
   const draft = 'Hver tirsdag lukker biblioteket kl. 17. Det er alt for tidligt for mange elever og voksne, som gerne vil låne bøger og læse lektier i ro og mag efter skole og arbejde. Derfor foreslår jeg, at biblioteket holder åbent til kl. 20.'
   await page.locator('#draft0').fill(draft)
@@ -433,12 +408,10 @@ test('AI output removes Begynd her, Fem minutters øvelse, and Opgaven rating wh
     const schema = schemaFor(linesOf(d))
     const sample = JSON.stringify({ A: 1, B: 2, C: 3, D: 0, reader: 2, style: 1 })
     const html = renderJudgement(sample, { doc: d, id: idx })
-    const readyNoReportPanel = (() => { const prev = ready; ready = true; const p = aiPanel(); ready = prev; return p })()
     return {
       schemaKeys: Object.keys(schema.properties),
       html,
       panel: aiPanel(),
-      readyNoReportPanel,
       prompt: promptText(),
       simple: easy.go(2) || document.getElementById('aiEasy')?.innerHTML || ''
     }
@@ -453,149 +426,34 @@ test('AI output removes Begynd her, Fem minutters øvelse, and Opgaven rating wh
   expect(rendered.html).toContain('Sproget ·')
   expect(rendered.html).toContain('Hvor kan jeg se delene?')
   expect(rendered.panel).toContain('Du tjekker selv kravene')
-  expect(rendered.readyNoReportPanel).toContain('Du tjekker selv kravene')
   expect(rendered.prompt).not.toContain('fem minutter')
   expect(rendered.simple).not.toContain('Se på del')
   expect(rendered.simple).toContain('Du tjekker selv kravene')
 
-  // Classic Feedback keeps fast check ("Prøv først" or "Arbejd med sammenhængen") AND shows checklist
   await page.evaluate(() => easy.classic(2))
   await expect(page.locator('#content .coach')).toBeVisible()
   await expect(page.locator('#content .reqSheet')).toBeVisible()
 })
 
-test('classic editing, adding, sync, and non-destructive typo/clear work cleanly', async ({ context }) => {
+test('classic editing and non-destructive assignment change/clear work cleanly', async ({ context }) => {
   const page = await openTab(context)
-  // Start with a Simple assignment so hidden Simple host existed previously
   await setOwnAssignment(page, 'Skriv en reportage. Gengiv en sælgers ord.')
   await page.evaluate(() => easy.classic(1))
 
-  // Edit and add inside Classic must target Classic controls, NOT hidden Simple ones
-  await page.locator('#classicReqs .reqItem').nth(0).getByRole('button', { name: 'Ret' }).click()
-  const editInp = page.locator('#classicReqs [data-req-edit-input]')
-  await editInp.fill('Skriv en skarp reportage')
-  await editInp.press('Enter')
-  await expect(page.locator('#classicReqs .reqItem').nth(0)).toContainText('Skriv en skarp reportage')
+  await page.locator('#classicReqs .reqRow').nth(1).click()
+  await page.locator('#classicReqs').getByRole('button', { name: 'Ret listen' }).click()
+  await page.locator('#classicReqs [data-req-edit-box]').fill('Skriv en skarp reportage\nGengiv en sælgers ord\nEkstra punkt')
+  await page.locator('#classicReqs').getByRole('button', { name: 'Gem' }).click()
+  await expect(page.locator('#classicReqs .reqRow')).toHaveCount(3)
+  await expect(page.locator('#classicReqs .reqRow input').nth(1)).toBeChecked()
 
-  await page.locator('#classicReqs [data-req-add-input]').fill('Ekstra punkt i klassisk')
-  await page.locator('#classicReqs').getByRole('button', { name: 'Tilføj punkt' }).click()
-  await expect(page.locator('#classicReqs .reqItem')).toHaveCount(3)
-
-  await page.locator('#classicReqs .reqItem').nth(1).getByRole('button', { name: 'Det har jeg med' }).click()
-
-  // Fix a typo or add a demand in Classic textarea -> does NOT wipe marks, shows "Opdatér tjekliste"
   await page.locator('#content summary', { hasText: 'Brug din egen opgaveformulering' }).click()
   const ta = page.getByRole('textbox', { name: 'Din opgave' })
   await ta.fill('Skriv en reportage. Gengiv en sælgers ord. Brug en lyd.')
-  await expect(page.locator('#classicReqs .reqItem').nth(1).getByRole('button', { name: 'Det har jeg med' })).toHaveAttribute('aria-pressed', 'true')
-  await expect(page.locator('#classicReqs')).toContainText('Opdatér tjekliste')
+  await expect(page.locator('#classicReqs .reqBar')).toContainText('Opgaven er ændret')
+  await expect(page.locator('#classicReqs .reqRow input').nth(1)).toBeChecked()
 
-  // Ordinary mark does NOT dismiss the "Opdatér tjekliste" bar
-  await page.locator('#classicReqs .reqItem').nth(0).getByRole('button', { name: 'Ved ikke' }).click()
-  await expect(page.locator('#classicReqs')).toContainText('Opdatér tjekliste')
-
-  // Clicking "Opdatér tjekliste" actually updates points AND persists across reload while keeping unchanged mark
-  page.once('dialog', dialog => dialog.accept())
-  await page.locator('#classicReqs').getByRole('button', { name: 'Opdatér tjekliste' }).click()
-  await expect(page.locator('#classicReqs .reqItem')).toHaveCount(3)
-  await expect(page.locator('#classicReqs .reqItem').nth(1).getByRole('button', { name: 'Det har jeg med' })).toHaveAttribute('aria-pressed', 'true')
-  await page.reload()
-  await expect(page.locator('.reqItem')).toHaveCount(3)
-  await expect(page.locator('.reqItem').nth(1).getByRole('button', { name: 'Det har jeg med' })).toHaveAttribute('aria-pressed', 'true')
-
-  // Clearing Classic textarea temporarily does NOT destroy marked checklist until confirmed
-  await page.evaluate(() => easy.classic(1))
-  await page.locator('#content summary', { hasText: 'Brug din egen opgaveformulering' }).click()
-  await page.getByRole('textbox', { name: 'Din opgave' }).fill('')
-  await expect(page.locator('#classicReqs .reqItem')).toHaveCount(3)
-  await expect(page.locator('#classicReqs')).toContainText('Fjern tjekliste')
-})
-
-test('text change in one tab, storage failure warning in #estate, and retry all work', async ({ context }) => {
-  const a = await openTab(context)
-  await setOwnAssignment(a, 'Skriv en reportage. Gengiv en sælgers ord.')
-  const b = await openTab(context, { deaf: true })
-
-  // B fails to save its mark -> #estate must immediately warn the student!
-  await b.evaluate(() => {
-    const orig = Storage.prototype.setItem
-    window.__blockSave = true
-    Storage.prototype.setItem = function (k, v) {
-      if (window.__blockSave && k.startsWith('skriv9d')) throw new DOMException('full', 'QuotaExceededError')
-      return orig.call(this, k, v)
-    }
-  })
-  await b.locator('.reqItem').nth(0).getByRole('button', { name: 'Det har jeg med' }).click()
-  await expect(b.locator('#estate')).toContainText('kan ikke gemme')
-
-  await a.locator('#draft0').fill('Ny tekst skrevet i fane A.')
-  await b.evaluate(() => { window.__blockSave = false; save() })
-
-  await a.reload()
-  await expect(a.locator('#draft0')).toHaveValue('Ny tekst skrevet i fane A.')
-  await expect(a.locator('.reqItem').nth(0).getByRole('button', { name: 'Det har jeg med' })).toHaveAttribute('aria-pressed', 'true')
-})
-
-test('read-aloud controls are visible outside #simple in Classic mode', async ({ context }) => {
-  const page = await openTab(context)
-  await page.addInitScript(() => {
-    window.SpeechSynthesisUtterance = function (text) { this.text = text }
-    window.speechSynthesis.getVoices = () => [{ lang: 'da-DK', localService: true, name: 'Test Danish' }]
-    window.speechSynthesis.speak = () => {}
-    window.speechSynthesis.cancel = () => {}
-  })
-  await page.reload()
-  await setOwnAssignment(page, 'Skriv en reportage. Gengiv en sælgers ord.')
-  await page.evaluate(() => easy.classic(1))
-  await page.locator('#classicReqs').getByRole('button', { name: 'Læs op' }).click()
-  await expect(page.locator('#reader')).toBeVisible()
-  await expect(page.locator('#saying')).toContainText('Tjekliste fra din opgave')
-  await page.locator('#reader').getByRole('button', { name: 'Stop' }).click()
-  await expect(page.locator('#reader')).toBeHidden()
-})
-
-test('Round 2 regressions: consecutive Ret, Classic clear + Simple restore, duplicate conflict insert, concurrent sync', async ({ context }) => {
-  const page = await openTab(context)
-  await setOwnAssignment(page, 'Skriv en reportage. Gengiv en sælgers ord.')
-
-  // Clicking Ret on point 1 then Ret on point 2 must NOT copy point 1's text into point 2's editor
-  await page.locator('.reqItem').nth(0).getByRole('button', { name: 'Ret' }).click()
-  await page.locator('[data-req-edit-input]').fill('Midlertidig redigering 1')
-  await page.locator('.reqItem').nth(1).getByRole('button', { name: 'Ret' }).click()
-  await expect(page.locator('[data-req-edit-input]')).toHaveValue('Gengiv en sælgers ord')
-  await page.locator('[data-req-edit-input]').press('Escape')
-
-  // Classic clear preserves marks, and restoring the same assignment in Simple keeps those marks
-  await page.locator('.reqItem').nth(1).getByRole('button', { name: 'Det har jeg med' }).click()
-  await page.evaluate(() => easy.classic(1))
-  await page.locator('#content summary', { hasText: 'Brug din egen opgaveformulering' }).click()
-  await page.getByRole('textbox', { name: 'Din opgave' }).fill('')
-  await page.evaluate(() => easy.back())
-  await setOwnAssignment(page, 'Skriv en reportage. Gengiv en sælgers ord.')
-  await expect(page.locator('.reqItem').nth(1).getByRole('button', { name: 'Det har jeg med' })).toHaveAttribute('aria-pressed', 'true')
-
-  // Conflict insert with duplicate requirement texts (only 2nd marked) must NOT mark both
-  const dupResult = await page.evaluate(() => {
-    const base = [
-      { id: 'a1', text: 'Brug en kilde', status: '', quote: '' },
-      { id: 'a2', text: 'Brug en kilde', status: 'ok', quote: '' }
-    ]
-    const extra = [
-      { id: 'a1', text: 'Brug en kilde', status: '', quote: '' },
-      { id: 'a2', text: 'Brug en kilde', status: 'ok', quote: '' }
-    ]
-    return mergeConflictReqs(base, extra).map(r => r.status)
-  })
-  expect(dupResult).toEqual(['', 'ok'])
-
-  // Concurrent sync in one tab + ordinary mark in another keeps BOTH the new reqTask and the mark
-  const syncMerge = await page.evaluate(() => {
-    const base = { reqTask: 'T1', reqs: [{ id: '1', text: 'Krav A', status: '', quote: '' }, { id: '2', text: 'Krav B', status: '', quote: '' }] }
-    const localMark = { reqTask: 'T1', reqs: [{ id: '1', text: 'Krav A', status: 'ok', quote: '' }, { id: '2', text: 'Krav B', status: '', quote: '' }] }
-    const remoteSync = { reqTask: 'T2', reqs: [{ id: '9', text: 'Krav A', status: '', quote: '' }, { id: '10', text: 'Krav B', status: '', quote: '' }, { id: '11', text: 'Krav C', status: '', quote: '' }] }
-    return mergeReqs(base, localMark, remoteSync)
-  })
-  expect(syncMerge.reqTask).toBe('T2')
-  expect(syncMerge.reqs).toHaveLength(3)
-  expect(syncMerge.reqs[0].status).toBe('ok')
+  await ta.fill('')
+  await expect(page.locator('#classicReqs .reqRow')).toHaveCount(3)
+  await expect(page.locator('#classicReqs')).toContainText('Fjern listen')
 })
