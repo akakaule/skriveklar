@@ -102,6 +102,7 @@ test('splits all 38 trial assignments and prints a review table', async ({ conte
     contactRel: splitAssignment('Vis to følelser, du har på samme tid.'),
     contactRel2: splitAssignment('Fortæl om noget, I har oplevet sammen.'),
     relVerbOg: splitAssignment('Beskriv en person, der går og taler.'),
+    relVerbOgNoComma: splitAssignment('Beskriv en person der går og taler.'),
     sharedObj: splitAssignment('Start og slut med en ledig stol.'),
     quoteContext: splitAssignment('»Lea tog den sidste billet. Ali gik uden et ord.« Fortæl historien som Ali.'),
     quantScope: splitAssignment('Brug højst tre kilder og eksempler.'),
@@ -112,6 +113,7 @@ test('splits all 38 trial assignments and prints a review table', async ({ conte
   expect(tricky.contactRel).toEqual(['Vis to følelser, du har på samme tid'])
   expect(tricky.contactRel2).toEqual(['Fortæl om noget, I har oplevet sammen'])
   expect(tricky.relVerbOg).toEqual(['Beskriv en person, der går og taler'])
+  expect(tricky.relVerbOgNoComma).toEqual(['Beskriv en person der går og taler'])
   expect(tricky.sharedObj).toEqual(['Start og slut med en ledig stol'])
   expect(tricky.quoteContext).toEqual(['»Lea tog den sidste billet. Ali gik uden et ord.« Fortæl historien som Ali'])
   expect(tricky.quantScope).toEqual(['Brug højst tre kilder og eksempler'])
@@ -550,4 +552,50 @@ test('read-aloud controls are visible outside #simple in Classic mode', async ({
   await expect(page.locator('#saying')).toContainText('Tjekliste fra din opgave')
   await page.locator('#reader').getByRole('button', { name: 'Stop' }).click()
   await expect(page.locator('#reader')).toBeHidden()
+})
+
+test('Round 2 regressions: consecutive Ret, Classic clear + Simple restore, duplicate conflict insert, concurrent sync', async ({ context }) => {
+  const page = await openTab(context)
+  await setOwnAssignment(page, 'Skriv en reportage. Gengiv en sælgers ord.')
+
+  // Clicking Ret on point 1 then Ret on point 2 must NOT copy point 1's text into point 2's editor
+  await page.locator('.reqItem').nth(0).getByRole('button', { name: 'Ret' }).click()
+  await page.locator('[data-req-edit-input]').fill('Midlertidig redigering 1')
+  await page.locator('.reqItem').nth(1).getByRole('button', { name: 'Ret' }).click()
+  await expect(page.locator('[data-req-edit-input]')).toHaveValue('Gengiv en sælgers ord')
+  await page.locator('[data-req-edit-input]').press('Escape')
+
+  // Classic clear preserves marks, and restoring the same assignment in Simple keeps those marks
+  await page.locator('.reqItem').nth(1).getByRole('button', { name: 'Det har jeg med' }).click()
+  await page.evaluate(() => easy.classic(1))
+  await page.locator('#content summary', { hasText: 'Brug din egen opgaveformulering' }).click()
+  await page.getByRole('textbox', { name: 'Din opgave' }).fill('')
+  await page.evaluate(() => easy.back())
+  await setOwnAssignment(page, 'Skriv en reportage. Gengiv en sælgers ord.')
+  await expect(page.locator('.reqItem').nth(1).getByRole('button', { name: 'Det har jeg med' })).toHaveAttribute('aria-pressed', 'true')
+
+  // Conflict insert with duplicate requirement texts (only 2nd marked) must NOT mark both
+  const dupResult = await page.evaluate(() => {
+    const base = [
+      { id: 'a1', text: 'Brug en kilde', status: '', quote: '' },
+      { id: 'a2', text: 'Brug en kilde', status: 'ok', quote: '' }
+    ]
+    const extra = [
+      { id: 'a1', text: 'Brug en kilde', status: '', quote: '' },
+      { id: 'a2', text: 'Brug en kilde', status: 'ok', quote: '' }
+    ]
+    return mergeConflictReqs(base, extra).map(r => r.status)
+  })
+  expect(dupResult).toEqual(['', 'ok'])
+
+  // Concurrent sync in one tab + ordinary mark in another keeps BOTH the new reqTask and the mark
+  const syncMerge = await page.evaluate(() => {
+    const base = { reqTask: 'T1', reqs: [{ id: '1', text: 'Krav A', status: '', quote: '' }, { id: '2', text: 'Krav B', status: '', quote: '' }] }
+    const localMark = { reqTask: 'T1', reqs: [{ id: '1', text: 'Krav A', status: 'ok', quote: '' }, { id: '2', text: 'Krav B', status: '', quote: '' }] }
+    const remoteSync = { reqTask: 'T2', reqs: [{ id: '9', text: 'Krav A', status: '', quote: '' }, { id: '10', text: 'Krav B', status: '', quote: '' }, { id: '11', text: 'Krav C', status: '', quote: '' }] }
+    return mergeReqs(base, localMark, remoteSync)
+  })
+  expect(syncMerge.reqTask).toBe('T2')
+  expect(syncMerge.reqs).toHaveLength(3)
+  expect(syncMerge.reqs[0].status).toBe('ok')
 })

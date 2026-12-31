@@ -712,7 +712,14 @@ function mergeReqs(baseData,mineData,remoteData){
  if(m.reqs===null&&r.reqs===null)return m
  if(m.reqs===null)return m.reqTask!==b.reqTask?m:r
  if(r.reqs===null)return r.reqTask!==b.reqTask?r:m
- if(m.reqTask!==r.reqTask)return m
+ if(m.reqTask!==r.reqTask){
+  if(m.reqTask===b.reqTask&&r.reqTask!==b.reqTask){
+   const {reqs}=mergeMarksByText(r.reqs,m.reqs,splitAssignment(m.reqTask))
+   return {reqTask:r.reqTask,reqs}
+  }
+  const {reqs}=mergeMarksByText(m.reqs,r.reqs,splitAssignment(r.reqTask))
+  return {reqTask:m.reqTask,reqs}
+ }
  const byId=arr=>new Map((arr||[]).map(x=>[x.id,x]))
  const bMap=byId(b.reqs),mMap=byId(m.reqs),rMap=byId(r.reqs)
  const order=[],seen=new Set()
@@ -745,14 +752,20 @@ function mergeReqs(baseData,mineData,remoteData){
  }
  return {reqTask:m.reqTask,reqs:out}
 }
-function mergeMarksByText(targetReqs,sourceReqs){
+function mergeMarksByText(targetReqs,sourceReqs,sourceAutoTexts=null){
  if(!Array.isArray(targetReqs)||!Array.isArray(sourceReqs))return {reqs:targetReqs,unmatched:[]}
  const norm=s=>String(s||'').trim().toLowerCase().replace(/\s+/g,' ')
- const out=targetReqs.map(cloneReq),unmatched=[]
+ const autoSet=Array.isArray(sourceAutoTexts)?new Set(sourceAutoTexts.map(norm)):null
+ const out=targetReqs.map(cloneReq),used=new Set(),unmatched=[]
  for(const src of sourceReqs){
-  if(!src.status&&!src.quote)continue
-  const k=norm(src.text),hit=out.find(t=>norm(t.text)===k)
-  if(hit){
+  const isCustom=autoSet?!autoSet.has(norm(src.text)):false
+  const hasWork=!!(src.status||src.quote||isCustom)
+  if(!hasWork)continue
+  let hitIdx=out.findIndex((t,k)=>!used.has(k)&&t.id&&t.id===src.id)
+  if(hitIdx<0)hitIdx=out.findIndex((t,k)=>!used.has(k)&&norm(t.text)===norm(src.text))
+  if(hitIdx>=0){
+   used.add(hitIdx)
+   const hit=out[hitIdx]
    if(!hit.status&&src.status)hit.status=src.status
    if(!hit.quote&&src.quote){hit.quote=src.quote;hit.quoteIdx=src.quoteIdx;hit.quoteTotal=src.quoteTotal;hit.quotePrev=src.quotePrev;hit.quoteNext=src.quoteNext}
    if(hit.status&&src.status&&hit.status!==src.status)unmatched.push(cloneReq(src))
@@ -762,10 +775,13 @@ function mergeMarksByText(targetReqs,sourceReqs){
 }
 function mergeConflictReqs(baseList,extraList){
  const norm=s=>String(s||'').trim().toLowerCase().replace(/\s+/g,' ')
- const out=(baseList||[]).map(cloneReq)
+ const out=(baseList||[]).map(cloneReq),used=new Set()
  for(const item of (extraList||[])){
-  const k=norm(item.text),hit=out.find(r=>norm(r.text)===k)
-  if(hit){
+  let hitIdx=out.findIndex((r,k)=>!used.has(k)&&r.id&&r.id===item.id)
+  if(hitIdx<0)hitIdx=out.findIndex((r,k)=>!used.has(k)&&norm(r.text)===norm(item.text))
+  if(hitIdx>=0){
+   used.add(hitIdx)
+   const hit=out[hitIdx]
    if(!hit.status&&item.status)hit.status=item.status
    if(!hit.quote&&item.quote){hit.quote=item.quote;hit.quoteIdx=item.quoteIdx;hit.quoteTotal=item.quoteTotal;hit.quotePrev=item.quotePrev;hit.quoteNext=item.quoteNext}
    if(hit.status&&item.status&&hit.status!==item.status){
@@ -806,7 +822,7 @@ function writeDraft(i){
    // Another tab marked/edited checklist items while this tab changed the assignment.
    const target=Array.isArray(drafts[i].reqs)?drafts[i].reqs:(drafts[i].task.trim()?makeReqs(drafts[i].task):null)
    if(target){
-    const {reqs:merged,unmatched}=mergeMarksByText(target,x.reqs)
+    const {reqs:merged,unmatched}=mergeMarksByText(target,x.reqs,splitAssignment(x.reqTask||x.task))
     drafts[i].reqs=merged
     if(unmatched.length)keepOther(i,x)
    }else keepOther(i,x)
@@ -851,12 +867,13 @@ function pull(i,ticks=true){
   }else{
    // Remote tab changed the assignment while local tab had unsaved checklist marks.
    const target=Array.isArray(drafts[i].reqs)?drafts[i].reqs:(drafts[i].task.trim()?makeReqs(drafts[i].task):null)
+   const preservePrev=()=>{try{addOther(i,prevDraft)}catch{replaced[i]=prevDraft;unsaved.add(i)}}
    if(target&&Array.isArray(prevDraft.reqs)){
-    const {reqs:merged,unmatched}=mergeMarksByText(target,prevDraft.reqs)
+    const {reqs:merged,unmatched}=mergeMarksByText(target,prevDraft.reqs,splitAssignment(prevDraft.reqTask||prevDraft.task))
     drafts[i].reqs=merged
-    if(unmatched.length)try{addOther(i,prevDraft)}catch{}
-   }else if(Array.isArray(prevDraft.reqs)&&prevDraft.reqs.some(r=>r.status||r.quote)){
-    try{addOther(i,prevDraft)}catch{}
+    if(unmatched.length)preservePrev()
+   }else if(Array.isArray(prevDraft.reqs)&&hasChecklistWork(prevDraft)){
+    preservePrev()
    }
   }
  }else{
@@ -922,11 +939,25 @@ let redrawing=false,started=false,stale=false
 function redraw(){
  if(!started){stale=true;return}
  const y=scrollY,id=document.activeElement?.id
+ const hostBefore=activeReqHost()
+ const editBefore=hostBefore?.querySelector('[data-req-edit-input]'),addBefore=hostBefore?.querySelector('[data-req-add-input]')
+ const snapEdit=editBefore?{id:editingReqId,val:editBefore.value,s:editBefore.selectionStart,e:editBefore.selectionEnd,hadFocus:document.activeElement===editBefore}:null
+ const snapAdd=addBefore?{val:addBefore.value,s:addBefore.selectionStart,e:addBefore.selectionEnd,hadFocus:document.activeElement===addBefore}:null
  redrawing=true
  try{
   if($('simple').hidden){menu();show(tab)}else easy.redraw()
   window.scrollTo(0,y)
-  if(id&&document.hasFocus())$(id)?.focus({preventScroll:true})
+  const hostAfter=activeReqHost()
+  let restoredInput=false
+  if(snapEdit&&editingReqId&&snapEdit.id===editingReqId&&hostAfter){
+   const ne=hostAfter.querySelector('[data-req-edit-input]')
+   if(ne){ne.value=snapEdit.val;if(snapEdit.hadFocus&&document.hasFocus()){ne.focus({preventScroll:true});try{ne.setSelectionRange(snapEdit.s,snapEdit.e)}catch{};restoredInput=true}}
+  }
+  if(snapAdd&&snapAdd.val&&hostAfter){
+   const na=hostAfter.querySelector('[data-req-add-input]')
+   if(na){na.value=snapAdd.val;if(!restoredInput&&snapAdd.hadFocus&&document.hasFocus()){na.focus({preventScroll:true});try{na.setSelectionRange(snapAdd.s,snapAdd.e)}catch{};restoredInput=true}}
+  }
+  if(!restoredInput&&id&&document.hasFocus())$(id)?.focus({preventScroll:true})
  }finally{redrawing=false}
  note('Teksten er ændret i en anden fane. Du ser nu den nyeste.')
 }
@@ -978,7 +1009,9 @@ function insertOther(){
   }
  }else if(Array.isArray(x.reqs)&&d.task.trim()){
   const baseList=Array.isArray(d.reqs)?d.reqs:makeReqs(d.task)
-  d.reqs=mergeConflictReqs(baseList,x.reqs);d.reqTask=d.task.trim()
+  d.reqs=mergeConflictReqs(baseList,x.reqs)
+  if(!d.reqTask&&x.reqTask)d.reqTask=x.reqTask
+  else if(x.reqTask===d.task.trim())d.reqTask=d.task.trim()
  }
  d.marks={};d.checks={}
  save()
@@ -1068,7 +1101,7 @@ function splitAssignment(raw){
     const ogIdx=it.search(/\s+og\s+/iu)
     if(ogIdx>0&&!REQ_TIGHT.test(it)){
      const left=it.slice(0,ogIdx).trim(),right=it.slice(ogIdx).replace(/^\s+og\s+/iu,'').trim()
-     const inRelClause=/(?:,\s*(?:der|som|hvor|hvornår|hvordan|hvad|hvorfor|at)|^\s*(?:hvor|hvornår|hvordan|hvad|hvorfor|at))(?![\p{L}\d])/iu.test(left)
+     const inRelClause=/(?:,?\s+(?:der|som|hvor|hvornår|hvordan|hvad|hvorfor|at)|^\s*(?:hvor|hvornår|hvordan|hvad|hvorfor|at))(?![\p{L}\d])/iu.test(left)
      const hasClause=inRelClause||(/\b(hvor|hvornår|hvordan|hvad|hvorfor|at)(?![\p{L}\d])/iu.test(left)&&items.length===1)
      const quantScope=/^(højst|mindst|flere|mange|få|et\s+par)(?![\p{L}\d])/iu.test(left)&&!/^(en|et|to|tre|fire|din|dit|dine|deres|hvad|hvordan|[\p{L}]+s\s)/iu.test(right)
      if(!hasClause&&!quantScope&&right.length>=3){expanded.push(left,right);continue}
@@ -1199,7 +1232,7 @@ function renderChecklistHtml(ctx='overview'){
   const stCls=isStale?' st-stale':item.status?' st-'+item.status:''
   const isEdit=editingReqId===item.id
   const headHtml=isEdit
-   ?'<div class="reqEditRow"><input type="text" data-req-edit-input value="'+esc(item.text)+'" aria-label="Ret punkt '+(i+1)+'" onkeydown="reqEditKey(event,\''+esc(item.id)+'\')"><button type="button" class="'+(ctx==='classic'?'primary':'ink')+'" onclick="reqAct(\'saveEdit\',\''+esc(item.id)+'\')">Gem</button><button type="button" class="'+(ctx==='classic'?'outline':'edge')+'" onclick="reqAct(\'cancelEdit\',\''+esc(item.id)+'\')">Annuller</button></div>'
+   ?'<div class="reqEditRow"><input type="text" data-req-edit-input="'+esc(item.id)+'" value="'+esc(item.text)+'" aria-label="Ret punkt '+(i+1)+'" onkeydown="reqEditKey(event,\''+esc(item.id)+'\')"><button type="button" class="'+(ctx==='classic'?'primary':'ink')+'" onclick="reqAct(\'saveEdit\',\''+esc(item.id)+'\')">Gem</button><button type="button" class="'+(ctx==='classic'?'outline':'edge')+'" onclick="reqAct(\'cancelEdit\',\''+esc(item.id)+'\')">Annuller</button></div>'
    :'<p class="reqText" id="reqText-'+esc(item.id)+'">'+esc(item.text)+'</p>'
   const statusBtns=[['ok','Det har jeg med'],['missing','Mangler'],['unsure','Ved ikke']].map(([code,lbl])=>
    '<button type="button" class="st-'+code+'" data-req-btn="'+esc(item.id)+'-'+code+'" aria-pressed="'+(item.status===code)+'" onclick="reqAct(\'status\',\''+esc(item.id)+'\',\''+code+'\')">'+lbl+'</button>'
@@ -1226,11 +1259,11 @@ function refreshReqHosts(focusSel=''){
  inactive?.querySelectorAll('[data-req-host]').forEach(el=>{el.innerHTML=''})
  if(!active){if(typeof preparePrint==='function')preparePrint();return}
  const editEl=active.querySelector('[data-req-edit-input]'),addEl=active.querySelector('[data-req-add-input]')
- const savedEdit=editEl?{val:editEl.value,s:editEl.selectionStart,e:editEl.selectionEnd,hadFocus:document.activeElement===editEl}:null
+ const savedEdit=editEl?{id:editEl.dataset.reqEditInput||'',val:editEl.value,s:editEl.selectionStart,e:editEl.selectionEnd,hadFocus:document.activeElement===editEl}:null
  const savedAdd=addEl?{val:addEl.value,s:addEl.selectionStart,e:addEl.selectionEnd,hadFocus:document.activeElement===addEl}:null
  const ctx=active.dataset.reqHost||'overview'
  active.innerHTML=renderChecklistHtml(ctx)
- if(savedEdit&&editingReqId){
+ if(savedEdit&&editingReqId&&savedEdit.id===editingReqId){
   const ne=active.querySelector('[data-req-edit-input]')
   if(ne){ne.value=savedEdit.val;if(!focusSel&&savedEdit.hadFocus){ne.focus({preventScroll:true});try{ne.setSelectionRange(savedEdit.s,savedEdit.e)}catch{}}}
  }
@@ -1790,10 +1823,10 @@ const easy=(()=>{
   if(q!==d.task){
    if(d.task!==taskAtOpen&&d.task.trim())try{const old={txt:d.txt,task:d.task,...(Array.isArray(d.reqs)?{reqs:d.reqs.map(cloneReq),reqTask:d.reqTask||''}:{})};addOther(idx,old);replaced[idx]=old}catch{note('Opgaven er ændret i en anden fane, og browseren har ikke plads til begge. Kopiér din opgave, og luk vinduet for at se den anden.');return}
    invalidate()
-   const prevTask=d.task.trim(),hadWork=hasChecklistWork(d)
+   const hadWork=hasChecklistWork(d)
    d.task=q;d.checks={}
    if(!q){delete d.reqs;delete d.reqTask}
-   else if(!prevTask||!Array.isArray(d.reqs)||!hadWork){d.reqs=makeReqs(q);d.reqTask=q}
+   else if(!Array.isArray(d.reqs)||!hadWork){d.reqs=makeReqs(q);d.reqTask=q}
    else if(q!==d.reqTask){
     if(confirm('Vil du opdatere tjeklisten fra den nye opgave? Markeringer på uændrede punkter bevares.')){d.reqs=reconcileReqs(d.reqs,splitAssignment(q));d.reqTask=q}
    }
