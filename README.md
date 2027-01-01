@@ -4,6 +4,10 @@ Dansk skriftlig fremstilling i 9. klasse. Appen indeholder 38 skriveguider med e
 
 Åbn [index.html](index.html) i en browser. Du kan også starte en lokal webserver i projektmappen med `python3 -m http.server 8000 --bind 127.0.0.1` og åbne http://127.0.0.1:8000. Der er intet byggetrin.
 
+## Opslagssider på prøve
+
+Reportage, nyhedsartikel og debatindlæg vises som én samlet side med byggesten, to hele eksempler og links til ægte tekster. De har ét skrivefelt, og skrivetjek og AI ligger for sig under Træning. Indholdet står i `references` i index.html. De øvrige 35 typer har fire felter.
+
 ## Kladder
 
 Hver teksttype har sin egen kladde i browserens lager. Er siden åben i flere faner, viser den altid den nyeste tekst. Findes der to forskellige udgaver, gemmer siden begge, og eleven vælger selv.
