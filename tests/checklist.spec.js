@@ -992,3 +992,47 @@ test('printing from the browser menu with a dialog open prints no draft', async 
   await page.evaluate(() => document.querySelector('dialog[open]').close())
   expect(await sheet()).toContain('Min egen kladde.')
 })
+
+const secret = 'Noget helt privat.'
+const competing = {
+  'two tabs tick differently': async (page, context) => {
+    await setOwnAssignment(page, asked)
+    await page.locator('#draft0').fill(secret)
+    const deaf = await openTab(context, { deaf: true })
+    await page.locator('#simple [data-req-cb]').nth(0).check()
+    await deaf.locator('#simple [data-req-cb]').nth(1).check()
+  },
+  'the list is changed in another tab while it is edited': async (page, context) => {
+    await setOwnAssignment(page, asked)
+    await page.locator('#draft0').fill(secret)
+    const other = await openTab(context)
+    await page.bringToFront()
+    await page.locator('#simple [data-req-edit]').click()
+    await page.locator('#simple [data-req-edit-box]').fill('Mit eget punkt')
+    await other.locator('#simple [data-req-cb]').first().check()
+    await expect.poll(() => page.evaluate(() => d.reqs?.[0].done)).toBe(true)
+    await page.evaluate(() => easy.go(3))
+  },
+  'an earlier assignment is put into the draft': async (page, context) => {
+    const older = await openTab(context)
+    await setOwnAssignment(page, asked)
+    await page.locator('#simple [data-req-cb]').first().check()
+    await storeFromOlderTab(older, 2, { task: '' })
+    await expect(page.locator('#simple .reqRow')).toHaveCount(0)
+    await setOwnAssignment(page, 'Skriv et brev. Brug to argumenter.')
+    await page.locator('#draft0').fill(secret)
+    await page.locator('#simple [data-req-cb]').first().check()
+    await page.locator('#otherVersion').getByRole('button', { name: 'Sæt den ind i min tekst' }).click()
+  }
+}
+for (const [name, conflict] of Object.entries(competing))
+  test('a list put aside keeps no copy of the draft: ' + name, async ({ context }) => {
+    const page = await openTab(context)
+    page.on('dialog', dialog => dialog.accept())
+    await conflict(page, context)
+    await expect(page.locator('#otherVersion')).toContainText('Tjekliste:')
+    await expect(page.locator('#otherVersion')).toContainText('Din tjekliste er også ændret')
+    await expect(page.locator('#otherVersion')).not.toContainText(secret)
+    await page.evaluate(() => easy.reset())
+    expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain(secret)
+  })

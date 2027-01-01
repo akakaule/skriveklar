@@ -756,10 +756,13 @@ function writeOthers(i,list){
  put(k,list.filter(hasList))
  try{put(otherKey(i),list.filter(y=>!hasList(y)))}catch(e){put(k,was);throw e}
 }
+// What is put aside. If only the list differs, it holds no copy of the text, so none is left when the draft is deleted.
+function aside(i,x){
+ if(!Array.isArray(x.reqs))return {txt:x.txt,task:x.task}
+ return {txt:x.txt===drafts[i].txt?'':x.txt,task:x.task,reqs:x.reqs.map(cloneReq),reqTask:x.reqTask||''}
+}
 function addOther(i,x){
- const list=readOthers(i)
- const entry={txt:x.txt,task:x.task}
- if(Array.isArray(x.reqs)){entry.reqs=x.reqs.map(cloneReq);entry.reqTask=x.reqTask||''}
+ const list=readOthers(i),entry=aside(i,x)
  if(!list.some(y=>sameVersion(y,entry)))writeOthers(i,[...list,entry])
 }
 try{
@@ -836,7 +839,7 @@ let shownOther=null,shownOtherDiff=''
 function drawOther(){
  const x=others()[0],box=$('otherVersion')
  const hasReqs=!!(x&&Array.isArray(x.reqs)&&reqSig(x)!==reqSig(d))
- const hasTextDiff=!!(x&&(x.txt!==d.txt||x.task!==d.task))
+ const hasTextDiff=!!(x&&((x.txt!==d.txt&&(x.txt.trim()||!Array.isArray(x.reqs)))||x.task!==d.task))
  const diff=(hasReqs?'1':'0')+(hasTextDiff?'1':'0')
  if(x&&shownOther&&sameVersion(x,shownOther)&&shownOtherDiff===diff&&!box.hidden)return
  shownOther=x;shownOtherDiff=diff
@@ -860,7 +863,7 @@ function useOtherReqs(){
  const prevReqs=Array.isArray(d.reqs)?{reqs:d.reqs.map(cloneReq),reqTask:d.reqTask||''}:{}
  const before=JSON.stringify(d)
  invalidate();applyReqData(d,x);if(!d.task.trim()&&x.task.trim())d.task=x.task
- const keep={txt:x.txt,task:x.task,...prevReqs},left=(keep.txt!==d.txt||keep.task!==d.task||Array.isArray(keep.reqs))&&!sameVersion(keep,d)?keep:null
+ const keep={txt:x.txt,task:x.task,...prevReqs},left=(keep.txt!==d.txt||keep.task!==d.task||Array.isArray(keep.reqs))&&!sameVersion(keep,d)?aside(idx,keep):null
  const undo=()=>{const back=JSON.parse(before);Object.assign(d,blank(),back);applyReqData(d,back)}
  const full=()=>note('Browseren har ikke plads til at skifte tjekliste. Begge udgaver er her stadig.')
  // The chosen version is removed last, when the draft is stored, so no step that fails can lose it.
@@ -890,7 +893,7 @@ function insertOther(){
   note('Browseren har ikke plads til at sætte den ind. Begge udgaver er her stadig.')
   return
  }
- try{replaceOther(x,hadCompetingReqs?{txt:d.txt,task:d.task,reqs:x.reqs.map(cloneReq),reqTask:x.reqTask||''}:null)}catch{note('Teksten er sat ind, men browseren havde ikke plads til at rydde den anden udgave.')}
+ try{replaceOther(x,hadCompetingReqs?{txt:'',task:d.task,reqs:x.reqs.map(cloneReq),reqTask:x.reqTask||''}:null)}catch{note('Teksten er sat ind, men browseren havde ikke plads til at rydde den anden udgave.')}
  drawOther();redraw()
  note('Den anden udgave er sat ind.')
 }
