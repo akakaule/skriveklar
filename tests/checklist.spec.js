@@ -26,6 +26,11 @@ test.beforeEach(async ({ context }) => {
       : route.abort())
 })
 
+// The one-page types have a single writing field. These tests cover drafts in four fields, so they start on a type that has them.
+test.beforeEach(({ context }) => context.addInitScript(() => {
+  try { if (localStorage.getItem('skriv9last') === null) localStorage.setItem('skriv9last', '2') } catch {}
+}))
+
 async function openTab(context, { deaf = false, viewport = null } = {}) {
   const page = await context.newPage()
   if (viewport) await page.setViewportSize(viewport)
@@ -203,6 +208,7 @@ test('phone first (360px and 390px with touch): thumb path, 44px rows, >=16px fi
       window.speechSynthesis.cancel = () => {}
     })
     await page.goto(address)
+    await page.evaluate(() => easy.chooseType(2))
 
     // Paste assignment by touch
     await page.getByRole('button', { name: 'Brug din egen opgave' }).tap()
@@ -340,16 +346,16 @@ test('old saved draft from main opens unchanged without mutating storage', async
     localStorage.clear()
     const oldWithTask = { parts: ['Gammel reportage', '', '', ''], txt: 'Gammel reportage', task: 'Skriv en reportage. Gengiv en sælgers ord.', free: false, marks: {}, checks: {} }
     const oldNoTask = { parts: ['Gammelt debatindlæg', '', '', ''], txt: 'Gammelt debatindlæg', task: '', free: false, marks: {}, checks: {} }
-    localStorage.setItem('skriv9d0', JSON.stringify(oldWithTask))
-    localStorage.setItem('skriv9d9', JSON.stringify(oldNoTask))
-    localStorage.setItem('skriv9last', '0')
+    localStorage.setItem('skriv9d2', JSON.stringify(oldWithTask))
+    localStorage.setItem('skriv9d10', JSON.stringify(oldNoTask))
+    localStorage.setItem('skriv9last', '2')
   })
   await page.reload()
   await expect(page.locator('#draft0')).toHaveValue('Gammel reportage')
   await expect(page.locator('.reqRow')).toHaveCount(2)
-  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('skriv9d0')).reqs)).toBeUndefined()
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('skriv9d2')).reqs)).toBeUndefined()
 
-  await page.evaluate(() => easy.chooseType(9))
+  await page.evaluate(() => easy.chooseType(10))
   await expect(page.locator('#draft0')).toHaveValue('Gammelt debatindlæg')
   await expect(page.locator('.reqRow')).toHaveCount(0)
 })
@@ -489,10 +495,10 @@ test('Astra final work-loss regressions: conflict swap keeps text, insert keeps 
 
   // 3. Stale B chooses "Brug den anden tjekliste" when A also has unique text & assignment -> A's text/assignment stay in #otherVersion
   const a2 = await openTab(context)
-  await a2.evaluate(() => easy.chooseType(1))
+  await a2.evaluate(() => easy.chooseType(3))
   await setOwnAssignment(a2, 'Skriv en nyhed. Angiv kilden.')
   const b2 = await openTab(context, { deaf: true })
-  await b2.evaluate(() => easy.chooseType(1))
+  await b2.evaluate(() => easy.chooseType(3))
   await a2.locator('#draft0').fill('Unik tekst fra A')
   await a2.locator('.reqRow').nth(0).click()
   await setOwnAssignment(a2, 'Ny opgave fra A. Angiv kilden.')
@@ -504,10 +510,10 @@ test('Astra final work-loss regressions: conflict swap keeps text, insert keeps 
 
   // 4. A opens "Ret listen", B adds & ticks a requirement, A presses "Gem" without editing -> B's work stays!
   const a3 = await openTab(context)
-  await a3.evaluate(() => easy.chooseType(2))
+  await a3.evaluate(() => easy.chooseType(4))
   await setOwnAssignment(a3, 'Skriv en artikel. Brug en kilde.')
   const b3 = await openTab(context)
-  await b3.evaluate(() => easy.chooseType(2))
+  await b3.evaluate(() => easy.chooseType(4))
   await a3.getByRole('button', { name: 'Ret listen' }).click()
   await b3.getByRole('button', { name: 'Ret listen' }).click()
   await b3.locator('[data-req-edit-box]').fill('Skriv en artikel\nBrug en kilde\nNyt krav fra B')
@@ -571,7 +577,7 @@ test('text typed in "Ret listen" is saved on blur, view change, and assignment c
   await expect(page.locator('.reqList')).toContainText('Tjek slutning')
 
   // 5. Changing the assignment while Ret listen is open saves edits and keeps them instead of rebuilding
-  await page.evaluate(() => easy.chooseType(1))
+  await page.evaluate(() => easy.chooseType(3))
   await setOwnAssignment(page, 'Skriv en nyhed. Angiv kilden.')
   await page.getByRole('button', { name: 'Ret listen' }).click()
   await page.locator('[data-req-edit-box]').fill('Skriv en kort nyhed\nAngiv kilden\nEget ekstra punkt')

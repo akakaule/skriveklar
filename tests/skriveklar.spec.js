@@ -2,8 +2,9 @@ const { test, expect } = require('@playwright/test')
 const path = require('node:path')
 
 const address = 'http://skriveklar.test/'
-const reportage = 0
-const debate = 9
+const background = 2
+const portrait = 3
+const readerLetter = 10
 
 // Serves index.html from disk, so no web server is needed. Every other request is refused.
 test.beforeEach(async ({ context }) => {
@@ -12,6 +13,11 @@ test.beforeEach(async ({ context }) => {
       ? route.fulfill({ path: path.join(__dirname, '..', 'index.html'), contentType: 'text/html' })
       : route.abort())
 })
+
+// The one-page types have a single writing field. These tests cover drafts in four fields, so they start on a type that has them.
+test.beforeEach(({ context }) => context.addInitScript(() => {
+  try { if (localStorage.getItem('skriv9last') === null) localStorage.setItem('skriv9last', '2') } catch {}
+}))
 
 async function openTab(context, { deaf = false } = {}) {
   const page = await context.newPage()
@@ -31,15 +37,15 @@ const other = page => page.locator('#otherVersion')
 test('drafts for two text types survive writing in two tabs', async ({ context }) => {
   const a = await openTab(context)
   const b = await openTab(context)
-  await chooseType(b, reportage)
+  await chooseType(b, background)
   await field(b, 0).fill('Skrevet i fane B')
-  await chooseType(a, debate)
+  await chooseType(a, readerLetter)
   await field(a, 0).fill('Skrevet i fane A')
 
   const c = await openTab(context)
-  await chooseType(c, reportage)
+  await chooseType(c, background)
   await expect(field(c, 0)).toHaveValue('Skrevet i fane B')
-  await chooseType(c, debate)
+  await chooseType(c, readerLetter)
   await expect(field(c, 0)).toHaveValue('Skrevet i fane A')
 })
 
@@ -106,11 +112,11 @@ test('drafts saved by the earlier version still open', async ({ context }) => {
     localStorage.clear()
     localStorage.setItem('skriv9v1', JSON.stringify({ [i]: draft('Gammel reportage', ''), [k]: draft('Gammelt indlæg', 'Lærerens opgave') }))
     localStorage.setItem('skriv9last', k)
-  }, [reportage, debate])
+  }, [background, readerLetter])
   await page.reload()
   await expect(field(page, 0)).toHaveValue('Gammelt indlæg')
   await expect(page.locator('#etask')).toHaveText('Lærerens opgave')
-  await chooseType(page, reportage)
+  await chooseType(page, background)
   await expect(field(page, 0)).toHaveValue('Gammel reportage')
   expect(await page.evaluate(() => localStorage.getItem('skriv9v1'))).toBeNull()
   await page.reload()
@@ -187,12 +193,12 @@ test('an assignment from another tab is not replaced unseen', async ({ context }
 
 test('only the version the student saw is deleted', async ({ context }) => {
   const a = await openTab(context)
-  await a.evaluate(() => localStorage.setItem('skriv9k0', JSON.stringify([{ txt: 'Udgave X', task: '' }, { txt: 'Udgave Y', task: '' }])))
+  await a.evaluate(() => localStorage.setItem('skriv9k2', JSON.stringify([{ txt: 'Udgave X', task: '' }, { txt: 'Udgave Y', task: '' }])))
   await a.reload()
   await expect(other(a)).toContainText('Udgave X')
   // Another tab removes X while this tab is still asking about it.
   await a.evaluate(() => {
-    window.confirm = () => { localStorage.setItem('skriv9k0', JSON.stringify([{ txt: 'Udgave Y', task: '' }])); return true }
+    window.confirm = () => { localStorage.setItem('skriv9k2', JSON.stringify([{ txt: 'Udgave Y', task: '' }])); return true }
     dropOther()
   })
   await expect(other(a)).toContainText('Udgave Y')
@@ -214,12 +220,12 @@ test('a full browser store does not hide earlier drafts', async ({ context }) =>
     localStorage.clear()
     localStorage.setItem('skriv9v1', JSON.stringify({ [i]: draft('For stor'), [k]: draft('Gammelt indlæg') }))
     localStorage.setItem('skriv9last', k)
-  }, [reportage, debate])
+  }, [background, readerLetter])
   await page.addInitScript(refuse, 'For stor')
   await page.reload()
   await expect(field(page, 0)).toHaveValue('Gammelt indlæg')
-  await expect(page.locator('#estate')).toContainText('kan ikke gemme: Reportage')
-  await chooseType(page, reportage)
+  await expect(page.locator('#estate')).toContainText('kan ikke gemme: Baggrundsartikel')
+  await chooseType(page, background)
   await expect(field(page, 0)).toHaveValue('For stor')
 })
 
@@ -227,14 +233,14 @@ test('the warning stays until every draft is saved', async ({ context }) => {
   const page = await openTab(context)
   await page.evaluate(refuse, 'For stor')
   await field(page, 0).fill('For stor')
-  await chooseType(page, debate)
+  await chooseType(page, readerLetter)
   await field(page, 0).fill('Kort')
-  await expect(page.locator('#estate')).toContainText('kan ikke gemme: Reportage')
+  await expect(page.locator('#estate')).toContainText('kan ikke gemme: Baggrundsartikel')
   await page.evaluate(() => { window.storeAgain = true })
   await field(page, 0).fill('Kort tekst')
   await expect(page.locator('#estate')).toHaveText('Gemt i denne browser')
   await page.reload()
-  await chooseType(page, reportage)
+  await chooseType(page, background)
   await expect(field(page, 0)).toHaveValue('For stor')
 })
 
@@ -250,9 +256,9 @@ test('words typed while the browser store cannot be read are saved later', async
   })
   await field(page, 0).fill('Skrevet uden lager')
   await page.evaluate(() => { window.broken = false })
-  await chooseType(page, debate)
+  await chooseType(page, readerLetter)
   await page.reload()
-  await chooseType(page, reportage)
+  await chooseType(page, background)
   await expect(field(page, 0)).toHaveValue('Skrevet uden lager')
 })
 
@@ -261,7 +267,7 @@ test('the box always shows the assignment of the other version', async ({ contex
   await page.evaluate(() => {
     d.task = 'Opgave X'
     save()
-    localStorage.setItem('skriv9k0', JSON.stringify([{ txt: 'Anden tekst', task: 'Opgave X' }]))
+    localStorage.setItem('skriv9k2', JSON.stringify([{ txt: 'Anden tekst', task: 'Opgave X' }]))
   })
   await page.reload()
   await expect(other(page)).toContainText('Opgave X')
@@ -289,7 +295,7 @@ test('a draft that could not be read at the start is shown before writing goes o
     const get = Storage.prototype.getItem
     let failures = 3
     Storage.prototype.getItem = function (key) {
-      if (key === 'skriv9d0' && failures-- > 0) throw new DOMException('blocked', 'SecurityError')
+      if (key === 'skriv9d2' && failures-- > 0) throw new DOMException('blocked', 'SecurityError')
       return get.call(this, key)
     }
   })
@@ -299,7 +305,7 @@ test('a draft that could not be read at the start is shown before writing goes o
 
 test('deleting one version keeps the rest when the list cannot be read', async ({ context }) => {
   const page = await openTab(context)
-  await page.evaluate(() => localStorage.setItem('skriv9k0', JSON.stringify([{ txt: 'Udgave X', task: '' }, { txt: 'Udgave Y', task: '' }])))
+  await page.evaluate(() => localStorage.setItem('skriv9k2', JSON.stringify([{ txt: 'Udgave X', task: '' }, { txt: 'Udgave Y', task: '' }])))
   await page.reload()
   await page.evaluate(control)
   await page.evaluate(() => { noRead = ['skriv9k'] })
@@ -337,13 +343,13 @@ test('an undone change does not bring a deleted draft back', async ({ context })
   await a.evaluate(() => { noRead = ['skriv9'] })
   await field(a, 0).fill('Ændret')
   await field(a, 0).fill('Skal slettes')
-  await chooseType(a, debate)
+  await chooseType(a, readerLetter)
   await b.evaluate(() => forget())
   await a.evaluate(() => { noRead = [] })
   await field(a, 0).fill('Et indlæg')
   await b.reload()
   await expect(field(b, 0)).toHaveValue('Et indlæg')
-  await chooseType(b, reportage)
+  await chooseType(b, background)
   await expect(field(b, 0)).toHaveValue('')
 })
 
@@ -365,21 +371,21 @@ test('one draft that cannot be saved does not hold the others back', async ({ co
   await page.evaluate(control)
   await page.evaluate(() => { noWrite = ['skriv9d'] })
   await field(page, 0).fill('Reportagen')
-  await chooseType(page, debate)
+  await chooseType(page, readerLetter)
   await field(page, 0).fill('Indlægget')
-  await chooseType(page, 1)
-  await page.evaluate(() => { noWrite = ['skriv9d0'] })
+  await chooseType(page, portrait)
+  await page.evaluate(() => { noWrite = ['skriv9d2'] })
   await field(page, 0).fill('Nyheden')
-  await expect(page.locator('#estate')).toContainText('kan ikke gemme: Reportage.')
+  await expect(page.locator('#estate')).toContainText('kan ikke gemme: Baggrundsartikel.')
   await page.reload()
-  await chooseType(page, debate)
+  await chooseType(page, readerLetter)
   await expect(field(page, 0)).toHaveValue('Indlægget')
 })
 
 test('inserting the other version again after a failed save adds it once', async ({ context }) => {
   const page = await openTab(context)
   await field(page, 0).fill('Min tekst')
-  await page.evaluate(() => localStorage.setItem('skriv9k0', JSON.stringify([{ txt: 'Den anden tekst', task: '' }])))
+  await page.evaluate(() => localStorage.setItem('skriv9k2', JSON.stringify([{ txt: 'Den anden tekst', task: '' }])))
   await page.reload()
   await page.evaluate(control)
   await page.evaluate(() => { noWrite = ['skriv9d'] })
@@ -418,7 +424,7 @@ test('a newer text taken over on the second try is also shown', async ({ context
     const get = Storage.prototype.getItem
     let failures = 1
     Storage.prototype.getItem = function (key) {
-      if (key === 'skriv9d0' && failures-- > 0) throw new DOMException('blocked', 'SecurityError')
+      if (key === 'skriv9d2' && failures-- > 0) throw new DOMException('blocked', 'SecurityError')
       return get.call(this, key)
     }
     save()
@@ -439,7 +445,7 @@ test('an assignment put back by the student is not offered again', async ({ cont
     await a.locator('#ownTask').fill(task)
     await a.getByRole('button', { name: 'Brug opgaven' }).click()
   }
-  await a.evaluate(() => { localStorage.removeItem('skriv9k0'); noWrite = []; save() })
+  await a.evaluate(() => { localStorage.removeItem('skriv9k2'); noWrite = []; save() })
   expect(await a.evaluate(() => others())).toEqual([])
 })
 
