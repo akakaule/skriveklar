@@ -706,7 +706,9 @@ function wakeReqs(){
 function writeReqs(i){
  const k=reqKey(i),was=localStorage.getItem(k),{reqs,reqTask}=drafts[i],used=Array.isArray(reqs),saved=readKey(draftKey(i))
  if(!used&&was===null&&!Array.isArray(saved?.reqs))return ()=>{}
- const own=readKey(k),sleeps=!used&&Array.isArray(own?.reqs)&&saved&&!Array.isArray(storedReqs(i,saved).reqs)
+ const own=readKey(k),asleep=Array.isArray(own?.reqs)&&saved&&!Array.isArray(storedReqs(i,saved).reqs),sleeps=!used&&asleep
+ // A sleeping list with the student's own changes is put aside before another one takes its place.
+ if(used&&asleep&&reqSig(own)!==reqSig(drafts[i])&&JSON.stringify(own.reqs.map(cloneReq))!==JSON.stringify(viewReqs({task:own.reqTask})))addOther(i,{txt:drafts[i].txt,task:own.task,reqs:own.reqs,reqTask:own.reqTask})
  const now=JSON.stringify(used?{reqs,reqTask:reqTask||'',task:drafts[i].task.trim()}:sleeps?{...own,asleep:true}:{})
  if(now===was)return ()=>{}
  localStorage.setItem(k,now)
