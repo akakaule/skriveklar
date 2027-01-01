@@ -676,7 +676,7 @@ const $=id=>document.getElementById(id),esc=s=>String(s).replaceAll('&','&amp;')
 let drafts={},idx=0,tab=0,d,t,local=true,timer
 // Each draft has its own key, so tabs that work on different text types never touch each other.
 // bases[i] is the content this tab last read or wrote. If the stored draft differs, another tab changed it.
-const bases={},draftKey=i=>'skriv9d'+i,otherKey=i=>'skriv9k'+i
+const bases={},draftKey=i=>'skriv9d'+i,otherKey=i=>'skriv9k'+i,reqKey=i=>'skriv9r'+i
 const blank=()=>({parts:['','','',''],txt:'',task:'',free:false,marks:{},checks:{}})
 const cloneReq=r=>({text:String(r.text||''),done:!!r.done})
 const reqSig=x=>JSON.stringify([typeof x?.reqTask==='string'?x.reqTask:'',Array.isArray(x?.reqs)?x.reqs.map(r=>[r.text,!!r.done]):null])
@@ -687,7 +687,18 @@ function readKey(k){const raw=localStorage.getItem(k);try{return JSON.parse(raw)
 const joinParts=parts=>parts.filter(x=>x.trim()).join('\n\n')
 // A draft in four parts always has the joined text too, so nothing that only looks at the text misses it.
 const whole=x=>{const out={...blank(),...x};if(!out.free&&!out.txt.trim())out.txt=joinParts(out.parts);return out}
-function stored(i){const x=readKey(draftKey(i));if(!x)return null;const out=whole(x);applyReqData(out,x);return out}
+function stored(i){const x=readKey(draftKey(i));if(!x)return null;const out=whole(x);applyReqData(out,readKey(reqKey(i))||x);return out}
+// The checklist also has its own key, and that one counts. A tab opened before the checklist existed writes the
+// whole draft without the list, or with an old one, but never touches this key. An empty object means: no list.
+// Returns a function that puts the earlier list back.
+function writeReqs(i){
+ const k=reqKey(i),was=localStorage.getItem(k),{reqs,reqTask}=drafts[i],used=Array.isArray(reqs)
+ if(!used&&was===null&&!Array.isArray(readKey(draftKey(i))?.reqs))return ()=>{}
+ const now=JSON.stringify(used?{reqs,reqTask:reqTask||''}:{})
+ if(now===was)return ()=>{}
+ localStorage.setItem(k,now)
+ return ()=>{if(was===null)localStorage.removeItem(k);else localStorage.setItem(k,was)}
+}
 // Drafts that exist only in this tab, because the browser would not store them.
 const unsaved=new Set
 // Versions this tab has replaced, but whose replacement is not stored yet.
@@ -698,7 +709,9 @@ function writeDraft(i){
  // Another tab may have removed the put-aside version since, so it is put aside again first.
  if(replaced[i])keepOther(i,replaced[i])
  if(x&&content(x)!==baseOf(i)&&content(x)!==content(drafts[i]))keepOther(i,x)
- localStorage.setItem(draftKey(i),JSON.stringify(drafts[i]));bases[i]=content(drafts[i])
+ const undo=writeReqs(i)
+ try{localStorage.setItem(draftKey(i),JSON.stringify(drafts[i]))}catch(e){undo();throw e}
+ bases[i]=content(drafts[i])
  unsaved.delete(i);delete replaced[i]
 }
 // Takes over a newer stored draft, unless this tab has words that are not saved. True if the draft changed.
@@ -773,6 +786,8 @@ function redraw(){
  const y=scrollY,id=document.activeElement?.id
  const editBefore=activeReqHost()?.querySelector('[data-req-edit-box]')
  const snap=editBefore&&(editBefore.value!==reqEditOpen||(!Array.isArray(d.reqs)&&d.task.trim()!==reqEditTask))?{val:editBefore.value,s:editBefore.selectionStart,e:editBefore.selectionEnd,hadFocus:document.activeElement===editBefore}:null
+ // Without an assignment there is no list to edit. Only an editor with the student's own changes stays open.
+ if(reqEditMode&&!d.task.trim()&&!Array.isArray(d.reqs)&&(!editBefore||editBefore.value===reqEditOpen))reqEditMode=false
  redrawing=true
  try{
   if($('simple').hidden){menu();show(tab)}else easy.redraw()
@@ -916,7 +931,7 @@ const announceReq=msg=>{const l=$('reqLive');if(!l)return;l.textContent='';if(ms
 const activeReqHost=()=>($('simple').hidden?$('classic'):$('simple'))?.querySelector('[data-req-host]')||null
 function renderChecklistHtml(ctx='overview'){
  const hasTask=!!d.task.trim(),hasSaved=Array.isArray(d.reqs),cls=ctx==='classic'?'card reqSheet':'sheet reqSheet',btnStyle=ctx==='classic'?'outline':'edge'
- if(!hasTask&&!hasSaved)return ctx==='overview'?'':'<section class="'+cls+'" aria-labelledby="reqTitle"><h2 id="reqTitle" tabindex="-1">Tjekliste</h2><p class="reqHelp">Du har ikke indsat en opgave endnu. Indsæt din opgave under Skriv for at få en tjekliste.</p>'+(ctx==='classic'?'':'<div class="space"><button type="button" class="edge" onclick="easy.custom()">Brug din egen opgave</button></div>')+'</section>'
+ if(!hasTask&&!hasSaved&&!reqEditMode)return ctx==='overview'?'':'<section class="'+cls+'" aria-labelledby="reqTitle"><h2 id="reqTitle" tabindex="-1">Tjekliste</h2><p class="reqHelp">Du har ikke indsat en opgave endnu. Indsæt din opgave under Skriv for at få en tjekliste.</p>'+(ctx==='classic'?'':'<div class="space"><button type="button" class="edge" onclick="easy.custom()">Brug din egen opgave</button></div>')+'</section>'
  const reqs=viewReqs(d),next=reqs.find(r=>!r.done),editBtn=reqEditMode?'':'<button type="button" class="'+btnStyle+'" data-req-edit onclick="reqAct(\'edit\')">Ret listen</button>'
  const taskBar=!hasTask&&hasSaved?'<div class="reqBar"><span>Opgavefeltet er tomt.</span><button type="button" class="'+btnStyle+'" onclick="reqAct(\'clear\')">Fjern listen</button></div>':hasTask&&hasSaved&&d.task.trim()!==(d.reqTask||'')?'<div class="reqBar"><span>Opgaven er ændret.</span><button type="button" class="'+btnStyle+'" onclick="reqAct(\'reset\')">Lav listen igen</button></div>':''
  const nextHtml=!reqs.length?'<p class="reqNext">Ingen punkter i listen.</p>':!next?'<p class="reqNext reqDone">Du har krydset alle punkter af. Læs din tekst højt en sidste gang.</p>':'<p class="reqNext">Næste: '+esc(next.text)+'</p>'
@@ -936,7 +951,7 @@ function commitReqEdit(closeNow=true){
  if(!ta){if(closeNow)reqEditMode=false;return true}
  const raw=ta.value
  if(raw===reqEditOpen){if(closeNow)reqEditMode=false;return true}
- if(reqSig(d)!==reqEditSig)try{const old={txt:d.txt,task:d.task,...(Array.isArray(d.reqs)?{reqs:d.reqs.map(cloneReq),reqTask:d.reqTask||''}:{})};addOther(idx,old);replaced[idx]=old}catch{note('Listen er ændret i en anden fane, og browseren har ikke plads til begge.');return false}
+ if(reqSig(d)!==reqEditSig&&(d.task.trim()||Array.isArray(d.reqs)))try{const old={txt:d.txt,task:d.task,...(Array.isArray(d.reqs)?{reqs:d.reqs.map(cloneReq),reqTask:d.reqTask||''}:{})};addOther(idx,old);replaced[idx]=old}catch{note('Listen er ændret i en anden fane, og browseren har ikke plads til begge.');return false}
  const old=viewReqs(d),lines=raw.split(/\r?\n/).map(s=>s.trim()).filter(Boolean),used=new Set(),out=new Array(lines.length)
  lines.forEach((text,i)=>{if(old[i]?.text===text){used.add(i);out[i]={text,done:!!old[i].done}}})
  lines.forEach((text,i)=>{if(out[i])return;let hit=old.findIndex((r,j)=>!used.has(j)&&r.text===text&&r.done);if(hit<0)hit=old.findIndex((r,j)=>!used.has(j)&&r.text===text);if(hit>=0){used.add(hit);out[i]={text,done:!!old[hit].done}}else out[i]={text,done:false}})
@@ -1451,8 +1466,12 @@ const easy=(()=>{
   pos=resume();screen=tab===4?1:tab===2||tab===3?2:lastWriter
   show(0);render(true)
  }
+ const newForm=()=>{
+  const names=Object.keys(references).map(i=>data[i].name)
+  return esc(names.slice(0,-1).join(', ')+' og '+names.at(-1))+' er samlet på én side med to hele eksempler og ét skrivefelt. De andre '+(data.length-names.length)+' teksttyper er delt op i fire dele.'
+ }
  function picker(){
-  box('Vælg teksttype','<input type="search" aria-label="Søg efter teksttype" id="findGenre" oninput="easy.search(this.value)" placeholder="Søg fx brev"><div id="genrelist"></div>')
+  box('Vælg teksttype','<input type="search" aria-label="Søg efter teksttype" id="findGenre" oninput="easy.search(this.value)" placeholder="Søg fx brev"><p class="space quiet" id="newForm"><strong>Ny form:</strong> '+newForm()+'</p><div id="genrelist"></div>')
   search('')
  }
  function search(q){
@@ -1696,7 +1715,9 @@ const easy=(()=>{
   const reqHtml=hasTask?'<div class="printContext"><h2>Din opgave</h2><p class="printDraftText">'+esc(d.task.trim())+'</p></div><h2>Tjekliste</h2><p>Siden har delt din opgave op. Tjek selv, om alle krav er med.</p>'+(reqs.length?'<ul class="printReqList">'+reqs.map(r=>'<li class="printReqItem">'+(r.done?'✓ ':'☐ ')+esc(r.text)+'</li>').join('')+'</ul>':'<p>Ingen punkter i listen.</p>'):''
   $('printGuideSheet').innerHTML='<header class="printHeader"><p>Skriveklar · Kladdeside</p><h1>'+esc(t.name)+'</h1></header>'+reqHtml+(d.txt.trim()?'<h2>Min tekst</h2><div class="printDraftText">'+esc(d.txt)+'</div>':'')
  }
- function preparePrint(mode=printMode){if(mode==='guide'||(mode==='auto'&&ref()&&screen===3)||(mode==='auto'&&!d.txt.trim()&&!d.task.trim()&&!Array.isArray(d.reqs)))preparePrintGuide();else preparePrintDraft()}
+ // Views that show only guide text. Printing them must not put the student's draft on paper.
+ const printsGuide=()=>$('simple').hidden?tab===4:screen===(ref()?3:1)
+ function preparePrint(mode=printMode){if(mode==='guide'||(mode==='auto'&&printsGuide())||(mode==='auto'&&!d.txt.trim()&&!d.task.trim()&&!Array.isArray(d.reqs)))preparePrintGuide();else preparePrintDraft()}
  window.preparePrint=preparePrint
  const resetPrintMode=()=>{clearTimeout(printResetTimer);printMode='auto';preparePrint('auto')}
  const printGuide=()=>{stop();printMode='guide';preparePrint('guide');window.print();clearTimeout(printResetTimer);printResetTimer=setTimeout(resetPrintMode,1000)}

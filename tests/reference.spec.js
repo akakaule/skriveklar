@@ -322,3 +322,14 @@ test('the building blocks and the own assignment can be read aloud', async ({ co
   await page.getByRole('button', { name: 'Læs opgaven op' }).click()
   await expect.poll(() => page.evaluate(() => spoken.at(-1))).toBe('Skriv om en kamp.')
 })
+
+test('the list of text types says which three have the new form', async ({ context }) => {
+  const page = await openTab(context)
+  for (const i of [debate, portrait]) {
+    await chooseType(page, i)
+    await page.getByRole('button', { name: 'Skift teksttype' }).click()
+    await expect(page.locator('#newForm')).toBeVisible()
+    await expect(page.locator('#newForm')).toHaveText('Ny form: Reportage, Nyhedsartikel og Debatindlæg er samlet på én side med to hele eksempler og ét skrivefelt. De andre 35 teksttyper er delt op i fire dele.')
+    await page.evaluate(() => easy.close())
+  }
+})
