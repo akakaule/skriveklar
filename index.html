@@ -708,7 +708,7 @@ function writeReqs(i){
  if(!used&&was===null&&!Array.isArray(saved?.reqs))return ()=>{}
  const own=readKey(k),asleep=Array.isArray(own?.reqs)&&saved&&!Array.isArray(storedReqs(i,saved).reqs),sleeps=!used&&asleep
  // A sleeping list with the student's own changes is put aside before another one takes its place.
- if(used&&asleep&&reqSig(own)!==reqSig(drafts[i])&&JSON.stringify(own.reqs.map(cloneReq))!==JSON.stringify(viewReqs({task:own.reqTask})))addOther(i,{txt:drafts[i].txt,task:own.task,reqs:own.reqs,reqTask:own.reqTask})
+ if(used&&asleep&&reqSig(own)!==reqSig(drafts[i])&&JSON.stringify(own.reqs.map(cloneReq))!==JSON.stringify(viewReqs({task:own.reqTask})))addOther(i,{txt:'',task:own.task,reqs:own.reqs,reqTask:own.reqTask})
  const now=JSON.stringify(used?{reqs,reqTask:reqTask||'',task:drafts[i].task.trim()}:sleeps?{...own,asleep:true}:{})
  if(now===was)return ()=>{}
  localStorage.setItem(k,now)
@@ -1743,7 +1743,7 @@ const easy=(()=>{
   $('printGuideSheet').innerHTML='<header class="printHeader"><p>Skriveklar · Kladdeside</p><h1>'+esc(t.name)+'</h1></header>'+reqHtml+(d.txt.trim()?'<h2>Min tekst</h2><div class="printDraftText">'+esc(d.txt)+'</div>':'')
  }
  // Views that show only guide text. Printing them must not put the student's draft on paper.
- const printsGuide=()=>$('simple').hidden?tab===0||tab===4:(ref()?screen!==0:screen===1)
+ const printsGuide=()=>!!document.querySelector('dialog[open]')||($('simple').hidden?tab===0||tab===4:(ref()?screen!==0:screen===1))
  function preparePrint(mode=printMode){if(mode==='guide'||(mode==='auto'&&printsGuide())||(mode==='auto'&&!d.txt.trim()&&!d.task.trim()&&!Array.isArray(d.reqs)))preparePrintGuide();else preparePrintDraft()}
  window.preparePrint=preparePrint
  const resetPrintMode=()=>{clearTimeout(printResetTimer);printMode='auto';preparePrint('auto')}

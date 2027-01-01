@@ -973,6 +973,22 @@ for (const [name, own] of [['with the student\'s own changes is put aside', true
     await expect(page.locator('#simple [data-req-cb]').nth(1)).toBeChecked()
     if (!own) return expect(page.locator('#otherVersion')).toBeHidden()
     await expect(page.locator('#otherVersion')).toContainText('✓ Skriv en tekst · ☐ Mit eget punkt')
+    // The copy holds the list only, so the draft is not left behind when the student starts over.
+    expect(await page.evaluate(() => others().map(x => x.txt))).toEqual([''])
     await page.locator('#otherVersion').getByRole('button', { name: 'Brug den anden tjekliste' }).click()
     await expect(page.locator('#simple .reqRow')).toHaveText(['Skriv en tekst', 'Mit eget punkt'])
   })
+
+test('printing from the browser menu with a dialog open prints no draft', async ({ context }) => {
+  const page = await openTab(context)
+  await page.locator('#draft0').fill('Min egen kladde.')
+  const sheet = () => page.evaluate(() => { window.dispatchEvent(new Event('beforeprint')); return document.getElementById('printGuideSheet').textContent })
+  await page.evaluate(() => easy.tools())
+  expect(await sheet()).not.toContain('Min egen kladde.')
+  await page.evaluate(() => { easy.close(); easy.classic(1) })
+  await page.getByRole('button', { name: 'Sådan gør du' }).click()
+  await expect(page.locator('dialog[open]')).toBeVisible()
+  expect(await sheet()).not.toContain('Min egen kladde.')
+  await page.evaluate(() => document.querySelector('dialog[open]').close())
+  expect(await sheet()).toContain('Min egen kladde.')
+})
