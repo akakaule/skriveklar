@@ -700,7 +700,7 @@ test('printing from the browser menu on the examples prints no draft', async ({ 
   await page.locator('#draft0').fill('Min egen kladde.')
   await setOwnAssignment(page, 'Skriv til min nabo.')
   const sheet = () => page.evaluate(() => { window.dispatchEvent(new Event('beforeprint')); return document.getElementById('printGuideSheet').textContent })
-  for (const open of ['easy.go(1)', 'easy.classic(4)']) {
+  for (const open of ['easy.go(1)', 'easy.classic(4)', 'easy.classic(0)']) {
     await page.evaluate(open => { (0, eval)(open) }, open)
     const text = await sheet()
     expect(text).toContain('Skriveguide')
@@ -714,9 +714,12 @@ test('printing from the browser menu on the examples prints no draft', async ({ 
   }
 })
 
-test('words in "Ret listen" stay when another tab removes the assignment', async ({ context }) => {
+for (const [name, i, screen] of [['Overblik', 2, 3], ['Trin for trin', 2, 0], ['Min tekst', 2, 2], ['a one-page type', 9, 0]]) test('words in "Ret listen" stay when another tab removes the assignment: ' + name, async ({ context }) => {
   const page = await openTab(context)
+  await page.evaluate(i => easy.chooseType(i), i)
   await setOwnAssignment(page, 'Skriv en tekst. Giv to argumenter.')
+  await page.evaluate(screen => easy.go(screen), screen)
+  await page.evaluate(() => document.querySelectorAll('#simple details').forEach(el => { el.open = true }))
   const other = await openTab(context)
   other.on('dialog', dialog => dialog.accept())
   await page.bringToFront()
@@ -725,6 +728,7 @@ test('words in "Ret listen" stay when another tab removes the assignment', async
   await box.fill('Min egen nye linje')
   await other.evaluate(() => { easy.custom(); easy.setTask(false) })
   await expect.poll(() => page.evaluate(() => d.task)).toBe('')
+  await expect(box).toBeVisible()
   await expect(box).toHaveValue('Min egen nye linje')
   await box.press('End')
   await box.pressSequentially(' og mere')
@@ -732,7 +736,7 @@ test('words in "Ret listen" stay when another tab removes the assignment', async
   await expect(page.locator('#simple .reqRow')).toHaveText(['Min egen nye linje og mere'])
   await expect(page.locator('#otherVersion')).toBeHidden()
   await page.reload()
-  await expect(page.locator('#simple .reqRow')).toHaveText(['Min egen nye linje og mere'])
+  expect(await page.evaluate(() => d.reqs)).toEqual([{ text: 'Min egen nye linje og mere', done: false }])
 })
 
 test('"Ret listen" without changes closes when another tab removes the assignment', async ({ context }) => {
@@ -743,7 +747,90 @@ test('"Ret listen" without changes closes when another tab removes the assignmen
   await page.locator('#simple [data-req-edit]').click()
   await other.evaluate(() => { easy.custom(); easy.setTask(false) })
   await expect(page.locator('#simple [data-req-edit-box]')).toHaveCount(0)
+  expect(await page.evaluate(() => reqEditMode)).toBe(false)
   await setOwnAssignment(page, 'Skriv et brev.')
   await expect(page.locator('#simple [data-req-edit-box]')).toHaveCount(0)
   await expect(page.locator('#simple .reqRow')).toHaveCount(1)
+})
+
+test('"Start forfra" or a removed assignment in an older tab also removes the list', async ({ context }) => {
+  const older = await openTab(context)
+  const page = await openTab(context)
+  await page.locator('#draft0').fill('Min tekst.')
+  await setOwnAssignment(page, 'Skriv en tekst. Giv to argumenter.')
+  await page.locator('#simple [data-req-cb]').first().check()
+  const before = await page.evaluate(() => Object.entries(localStorage))
+  for (const change of [{ parts: ['', '', '', ''], txt: '', task: '' }, { task: '' }]) {
+    await page.close().catch(() => {})
+    await older.evaluate(before => { localStorage.clear(); before.forEach(([key, value]) => localStorage.setItem(key, value)) }, before)
+    await storeFromOlderTab(older, 2, change)
+    const fresh = await openTab(context)
+    expect(await fresh.evaluate(() => d.reqs)).toBeUndefined()
+    await expect(fresh.locator('#simple .reqRow')).toHaveCount(0)
+    await fresh.close()
+  }
+})
+
+test('a save that fails halfway does not undo a newer list from another tab', async ({ context }) => {
+  const page = await openTab(context)
+  await setOwnAssignment(page, 'Skriv en tekst. Giv to argumenter.')
+  await page.locator('#simple [data-req-cb]').nth(1).check()
+  await page.evaluate(() => {
+    const setItem = Storage.prototype.setItem
+    // The other tab finishes its own save between the two writes of this one.
+    Storage.prototype.setItem = function (key, value) {
+      if (key !== 'skriv9d2') return setItem.call(this, key, value)
+      const newer = JSON.parse(value)
+      newer.reqs = [{ text: 'Fra den anden fane', done: true }]
+      setItem.call(this, 'skriv9r2', JSON.stringify({ reqs: newer.reqs, reqTask: newer.reqTask, task: newer.task }))
+      setItem.call(this, key, JSON.stringify(newer))
+      throw new DOMException('full', 'QuotaExceededError')
+    }
+  })
+  await page.locator('#simple [data-req-cb]').first().check()
+  const fresh = await openTab(context)
+  expect(await fresh.evaluate(() => d.reqs)).toEqual([{ text: 'Fra den anden fane', done: true }])
+})
+
+test('an older tab cannot throw away the other list', async ({ context }) => {
+  const a = await openTab(context)
+  await setOwnAssignment(a, 'Skriv en tekst. Giv to argumenter.')
+  const b = await openTab(context, { deaf: true })
+  await a.locator('#simple [data-req-cb]').nth(0).check()
+  await b.locator('#simple [data-req-cb]').nth(1).check()
+  await expect(a.locator('#otherVersion')).toContainText('Brug den anden tjekliste')
+  // The earlier version compares text and assignment only, so choosing either button there removes every such entry.
+  await b.evaluate(() => {
+    const list = JSON.parse(localStorage.getItem('skriv9k2') || '[]').filter(x => x.txt !== d.txt || x.task !== d.task)
+    if (list.length) localStorage.setItem('skriv9k2', JSON.stringify(list)); else localStorage.removeItem('skriv9k2')
+  })
+  const fresh = await openTab(context)
+  await expect(fresh.locator('#otherVersion')).toContainText('Brug den anden tjekliste')
+  await fresh.locator('#otherVersion').getByRole('button', { name: 'Brug den anden tjekliste' }).click()
+  await expect(fresh.locator('#simple [data-req-cb]').nth(0)).toBeChecked()
+  await expect(fresh.locator('#simple [data-req-cb]').nth(1)).not.toBeChecked()
+})
+
+test('words in "Ret listen" stay when the other version cannot be put aside', async ({ context }) => {
+  const page = await openTab(context)
+  await setOwnAssignment(page, 'Skriv en tekst. Giv to argumenter.')
+  const other = await openTab(context)
+  await page.bringToFront()
+  await page.locator('#simple [data-req-edit]').click()
+  await page.locator('#simple [data-req-edit-box]').fill('Min egen nye linje')
+  await other.locator('#simple [data-req-cb]').first().check()
+  await expect.poll(() => page.evaluate(() => d.reqs?.[0].done)).toBe(true)
+  await page.evaluate(() => {
+    const setItem = Storage.prototype.setItem
+    window.full = true
+    Storage.prototype.setItem = function (key, value) { if (full && key !== 'skriv9last') throw new DOMException('full', 'QuotaExceededError'); return setItem.call(this, key, value) }
+  })
+  await page.evaluate(() => easy.go(2))
+  await expect(page.locator('#estate')).toContainText('kan ikke gemme')
+  await page.evaluate(() => easy.go(3))
+  await expect(page.locator('#simple .reqRow')).toHaveText(['Min egen nye linje'])
+  await page.evaluate(() => { full = false; save() })
+  await page.reload()
+  await expect(page.locator('#simple .reqRow')).toHaveText(['Min egen nye linje'])
+  await expect(page.locator('#otherVersion')).toContainText('✓ Skriv en tekst')
 })

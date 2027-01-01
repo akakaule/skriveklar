@@ -676,7 +676,7 @@ const $=id=>document.getElementById(id),esc=s=>String(s).replaceAll('&','&amp;')
 let drafts={},idx=0,tab=0,d,t,local=true,timer
 // Each draft has its own key, so tabs that work on different text types never touch each other.
 // bases[i] is the content this tab last read or wrote. If the stored draft differs, another tab changed it.
-const bases={},draftKey=i=>'skriv9d'+i,otherKey=i=>'skriv9k'+i,reqKey=i=>'skriv9r'+i
+const bases={},draftKey=i=>'skriv9d'+i,otherKey=i=>'skriv9k'+i,reqKey=i=>'skriv9r'+i,otherReqKey=i=>'skriv9l'+i
 const blank=()=>({parts:['','','',''],txt:'',task:'',free:false,marks:{},checks:{}})
 const cloneReq=r=>({text:String(r.text||''),done:!!r.done})
 const reqSig=x=>JSON.stringify([typeof x?.reqTask==='string'?x.reqTask:'',Array.isArray(x?.reqs)?x.reqs.map(r=>[r.text,!!r.done]):null])
@@ -687,17 +687,25 @@ function readKey(k){const raw=localStorage.getItem(k);try{return JSON.parse(raw)
 const joinParts=parts=>parts.filter(x=>x.trim()).join('\n\n')
 // A draft in four parts always has the joined text too, so nothing that only looks at the text misses it.
 const whole=x=>{const out={...blank(),...x};if(!out.free&&!out.txt.trim())out.txt=joinParts(out.parts);return out}
-function stored(i){const x=readKey(draftKey(i));if(!x)return null;const out=whole(x);applyReqData(out,readKey(reqKey(i))||x);return out}
+function stored(i){const x=readKey(draftKey(i));if(!x)return null;const out=whole(x);applyReqData(out,storedReqs(i,x));return out}
+function storedReqs(i,x){
+ const own=readKey(reqKey(i))
+ if(!own)return x
+ // An earlier version can remove the assignment without knowing the list. The list goes with it, as it does here,
+ // unless the assignment is only put aside.
+ if(own.task&&!(x.task||'').trim()&&!readOthers(i).some(y=>y.task.trim()===own.task))return {}
+ return own
+}
 // The checklist also has its own key, and that one counts. A tab opened before the checklist existed writes the
 // whole draft without the list, or with an old one, but never touches this key. An empty object means: no list.
-// Returns a function that puts the earlier list back.
+// Returns a function that puts the earlier list back, unless another tab has stored a newer one.
 function writeReqs(i){
  const k=reqKey(i),was=localStorage.getItem(k),{reqs,reqTask}=drafts[i],used=Array.isArray(reqs)
  if(!used&&was===null&&!Array.isArray(readKey(draftKey(i))?.reqs))return ()=>{}
- const now=JSON.stringify(used?{reqs,reqTask:reqTask||''}:{})
+ const now=JSON.stringify(used?{reqs,reqTask:reqTask||'',task:drafts[i].task.trim()}:{})
  if(now===was)return ()=>{}
  localStorage.setItem(k,now)
- return ()=>{if(was===null)localStorage.removeItem(k);else localStorage.setItem(k,was)}
+ return ()=>{if(localStorage.getItem(k)!==now)return;if(was===null)localStorage.removeItem(k);else localStorage.setItem(k,was)}
 }
 // Drafts that exist only in this tab, because the browser would not store them.
 const unsaved=new Set
@@ -733,11 +741,19 @@ const sameVersion=(x,y)=>x.txt===y.txt&&x.task===y.task&&reqSig(x)===reqSig(y)
 function keepOther(i,x){
  if((x.txt.trim()||x.task.trim()||Array.isArray(x.reqs))&&!sameVersion(x,drafts[i]))addOther(i,x)
 }
+// Versions with a checklist have a key of their own too: an earlier version would remove them by text alone.
+const readOthers=i=>[...(readKey(otherKey(i))||[]),...(readKey(otherReqKey(i))||[])]
+function writeOthers(i,list){
+ const put=(k,rows)=>{if(rows.length)localStorage.setItem(k,JSON.stringify(rows));else localStorage.removeItem(k)}
+ const k=otherReqKey(i),was=readKey(k)||[],hasList=y=>Array.isArray(y.reqs)
+ put(k,list.filter(hasList))
+ try{put(otherKey(i),list.filter(y=>!hasList(y)))}catch(e){put(k,was);throw e}
+}
 function addOther(i,x){
- const list=readKey(otherKey(i))||[]
+ const list=readOthers(i)
  const entry={txt:x.txt,task:x.task}
  if(Array.isArray(x.reqs)){entry.reqs=x.reqs.map(cloneReq);entry.reqTask=x.reqTask||''}
- if(!list.some(y=>sameVersion(y,entry)))localStorage.setItem(otherKey(i),JSON.stringify([...list,entry]))
+ if(!list.some(y=>sameVersion(y,entry)))writeOthers(i,[...list,entry])
 }
 try{
  idx=+localStorage.getItem('skriv9last')||0
@@ -808,7 +824,7 @@ window.addEventListener('storage',e=>{if(!e.key||e.key.startsWith('skriv9'))read
 window.addEventListener('focus',readTabs)
 window.addEventListener('pageshow',readTabs)
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)readTabs()})
-function others(){try{return readKey(otherKey(idx))||[]}catch{return []}}
+function others(){try{return readOthers(idx)}catch{return []}}
 let shownOther=null,shownOtherDiff=''
 function drawOther(){
  const x=others()[0],box=$('otherVersion')
@@ -825,13 +841,11 @@ function drawOther(){
 }
 // Another tab may have handled a version already, so only the one the student saw is removed.
 function removeOther(x){
- try{const list=(readKey(otherKey(idx))||[]).filter(y=>!sameVersion(x,y));if(list.length)localStorage.setItem(otherKey(idx),JSON.stringify(list));else localStorage.removeItem(otherKey(idx))}catch{note('Browseren kunne ikke slette den anden udgave. Prøv igen.')}
+ try{writeOthers(idx,readOthers(idx).filter(y=>!sameVersion(x,y)))}catch{note('Browseren kunne ikke slette den anden udgave. Prøv igen.')}
  drawOther()
 }
 function replaceOther(x,next){
- const list=(readKey(otherKey(idx))||[]).flatMap(y=>sameVersion(x,y)?(next&&!sameVersion(next,d)?[next]:[]):[y])
- if(list.length)localStorage.setItem(otherKey(idx),JSON.stringify(list))
- else localStorage.removeItem(otherKey(idx))
+ writeOthers(idx,readOthers(idx).flatMap(y=>sameVersion(x,y)?(next&&!sameVersion(next,d)?[next]:[]):[y]))
 }
 function useOtherReqs(){
  const x=shownOther
@@ -951,7 +965,8 @@ function commitReqEdit(closeNow=true){
  if(!ta){if(closeNow)reqEditMode=false;return true}
  const raw=ta.value
  if(raw===reqEditOpen){if(closeNow)reqEditMode=false;return true}
- if(reqSig(d)!==reqEditSig&&(d.task.trim()||Array.isArray(d.reqs)))try{const old={txt:d.txt,task:d.task,...(Array.isArray(d.reqs)?{reqs:d.reqs.map(cloneReq),reqTask:d.reqTask||''}:{})};addOther(idx,old);replaced[idx]=old}catch{note('Listen er ændret i en anden fane, og browseren har ikke plads til begge.');return false}
+ // Without room for the other version, both stay: this one in the tab, the other in the browser. Saving tries again.
+ if(reqSig(d)!==reqEditSig&&(d.task.trim()||Array.isArray(d.reqs))){const old={txt:d.txt,task:d.task,...(Array.isArray(d.reqs)?{reqs:d.reqs.map(cloneReq),reqTask:d.reqTask||''}:{})};replaced[idx]=old;try{addOther(idx,old)}catch{}}
  const old=viewReqs(d),lines=raw.split(/\r?\n/).map(s=>s.trim()).filter(Boolean),used=new Set(),out=new Array(lines.length)
  lines.forEach((text,i)=>{if(old[i]?.text===text){used.add(i);out[i]={text,done:!!old[i].done}}})
  lines.forEach((text,i)=>{if(out[i])return;let hit=old.findIndex((r,j)=>!used.has(j)&&r.text===text&&r.done);if(hit<0)hit=old.findIndex((r,j)=>!used.has(j)&&r.text===text);if(hit>=0){used.add(hit);out[i]={text,done:!!old[hit].done}}else out[i]={text,done:false}})
@@ -1519,7 +1534,7 @@ const easy=(()=>{
    '<div class="erow between controls"><div class="erow">'+(pos>0&&!d.free?b('Tilbage','step('+(pos-1)+')','edge'):'')+b('Se eksempel','toggleHint()','','light','id="toggleExample" aria-expanded="false" aria-controls="ehint"')+'</div>'+b(d.free||pos===3?'Se min tekst':'Næste trin',d.free||pos===3?'go(2)':'step('+(pos+1)+')','edge','','id="enext"')+'</div>'+
    '<div id="ehint" class="note butter" hidden><b>Et kort eksempel</b><p id="extext" class="copytext">'+esc(mini(pos))+'</p><div class="erow space">'+sound('example','Læs eksemplet','edge')+b('Alle fire dele','go(1)')+'</div></div>'+
    '<div id="written" hidden class="ruled"><div class="erow between">'+sound('field','Hør det, jeg skrev','edge')+b('Fortryd valg','revert()','','undo','id="eundo"')+'</div><p id="echeck" class="space">'+esc(d.free?'Svarer din tekst på opgaven?':p.check)+'</p></div></div>'+
-   (own()?'<details class="sheet"><summary>Tjekliste fra din opgave</summary><div data-req-host="step">'+renderChecklistHtml('step')+'</div></details>':'')+
+   (own()||reqEditMode?'<details class="sheet"'+(reqEditMode?' open':'')+'><summary>Tjekliste fra din opgave</summary><div data-req-host="step">'+renderChecklistHtml('step')+'</div></details>':'')+
    (pos>0&&!d.free&&d.parts.slice(0,pos).some(has)?'<details class="sheet"><summary>Det har jeg skrevet indtil nu</summary><p class="copytext" id="before">'+esc(d.parts.slice(0,pos).filter(has).join('\n\n'))+'</p>'+sound('before','Læs det op')+'</details>':'')
  }
  function toggleHint(){let h=$('ehint');h.hidden=!h.hidden;$('toggleExample').setAttribute('aria-expanded',!h.hidden);$('toggleExample').innerHTML=ico('light')+(h.hidden?'Se eksempel':'Skjul eksempel');if(!h.hidden)h.scrollIntoView({block:'nearest'})}
@@ -1716,7 +1731,7 @@ const easy=(()=>{
   $('printGuideSheet').innerHTML='<header class="printHeader"><p>Skriveklar · Kladdeside</p><h1>'+esc(t.name)+'</h1></header>'+reqHtml+(d.txt.trim()?'<h2>Min tekst</h2><div class="printDraftText">'+esc(d.txt)+'</div>':'')
  }
  // Views that show only guide text. Printing them must not put the student's draft on paper.
- const printsGuide=()=>$('simple').hidden?tab===4:screen===(ref()?3:1)
+ const printsGuide=()=>$('simple').hidden?tab===0||tab===4:screen===(ref()?3:1)
  function preparePrint(mode=printMode){if(mode==='guide'||(mode==='auto'&&printsGuide())||(mode==='auto'&&!d.txt.trim()&&!d.task.trim()&&!Array.isArray(d.reqs)))preparePrintGuide();else preparePrintDraft()}
  window.preparePrint=preparePrint
  const resetPrintMode=()=>{clearTimeout(printResetTimer);printMode='auto';preparePrint('auto')}
