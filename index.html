@@ -756,10 +756,11 @@ function writeOthers(i,list){
  put(k,list.filter(hasList))
  try{put(otherKey(i),list.filter(y=>!hasList(y)))}catch(e){put(k,was);throw e}
 }
-// What is put aside. If only the list differs, it holds no copy of the text, so none is left when the draft is deleted.
+// What is put aside. If only the list or the assignment differs, it holds no copy of the text, so none is left when
+// the draft is deleted.
 function aside(i,x){
- if(!Array.isArray(x.reqs))return {txt:x.txt,task:x.task}
- return {txt:x.txt===drafts[i].txt?'':x.txt,task:x.task,reqs:x.reqs.map(cloneReq),reqTask:x.reqTask||''}
+ const lists=Array.isArray(x.reqs),same=x.txt===drafts[i].txt&&(lists||x.task.trim())
+ return {txt:same?'':x.txt,task:x.task,...(lists?{reqs:x.reqs.map(cloneReq),reqTask:x.reqTask||''}:{})}
 }
 function addOther(i,x){
  const list=readOthers(i),entry=aside(i,x)
@@ -880,7 +881,7 @@ function insertOther(){
  const add=(a,b)=>[a,b].filter(v=>v.trim()).join('\n\n')
  const before=JSON.stringify(d),hadCompetingReqs=Array.isArray(x.reqs)&&Array.isArray(d.reqs)&&reqSig(x)!==reqSig(d)
  invalidate()
- if(x.txt!==d.txt){
+ if(x.txt.trim()&&x.txt!==d.txt){
   if(d.free||ref()){d.txt=add(d.txt,x.txt);d.free=true}
   else{d.parts[3]=add(d.parts[3],x.txt);d.txt=join()}
  }
@@ -981,7 +982,7 @@ function commitReqEdit(closeNow=true){
  const raw=ta.value
  if(raw===reqEditOpen){if(closeNow)reqEditMode=false;return true}
  // Without room for the other version, both stay: this one in the tab, the other in the browser. Saving tries again.
- if(reqSig(d)!==reqEditSig&&(d.task.trim()||Array.isArray(d.reqs))){const old={txt:d.txt,task:d.task,...(Array.isArray(d.reqs)?{reqs:d.reqs.map(cloneReq),reqTask:d.reqTask||''}:{})};replaced[idx]=old;try{addOther(idx,old)}catch{}}
+ if(reqSig(d)!==reqEditSig&&Array.isArray(d.reqs)){const old={txt:d.txt,task:d.task,reqs:d.reqs.map(cloneReq),reqTask:d.reqTask||''};replaced[idx]=old;try{addOther(idx,old)}catch{}}
  const old=viewReqs(d),lines=raw.split(/\r?\n/).map(s=>s.trim()).filter(Boolean),used=new Set(),out=new Array(lines.length)
  lines.forEach((text,i)=>{if(old[i]?.text===text){used.add(i);out[i]={text,done:!!old[i].done}}})
  lines.forEach((text,i)=>{if(out[i])return;let hit=old.findIndex((r,j)=>!used.has(j)&&r.text===text&&r.done);if(hit<0)hit=old.findIndex((r,j)=>!used.has(j)&&r.text===text);if(hit>=0){used.add(hit);out[i]={text,done:!!old[hit].done}}else out[i]={text,done:false}})
