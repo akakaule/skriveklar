@@ -688,13 +688,17 @@ const joinParts=parts=>parts.filter(x=>x.trim()).join('\n\n')
 // A draft in four parts always has the joined text too, so nothing that only looks at the text misses it.
 const whole=x=>{const out={...blank(),...x};if(!out.free&&!out.txt.trim())out.txt=joinParts(out.parts);return out}
 function stored(i){const x=readKey(draftKey(i));if(!x)return null;const out=whole(x);applyReqData(out,storedReqs(i,x));return out}
+// An earlier version can remove the assignment without knowing the list. The list then sleeps, and wakes only when
+// the same assignment is back. It also stays visible while its assignment is merely put aside.
 function storedReqs(i,x){
- const own=readKey(reqKey(i))
+ const own=readKey(reqKey(i)),asked=(x.task||'').trim()
  if(!own)return x
- // An earlier version can remove the assignment without knowing the list. The list goes with it, as it does here,
- // unless the assignment is only put aside.
- if(own.task&&!(x.task||'').trim()&&!readOthers(i).some(y=>y.task.trim()===own.task))return {}
- return own
+ const away=own.task&&own.task!==asked&&(own.asleep||!asked)
+ return away&&!readOthers(i).some(y=>y.task.trim()===own.task)?{}:own
+}
+function wakeReqs(){
+ if(Array.isArray(d.reqs)||!d.task.trim())return
+ try{const own=readKey(reqKey(idx));if(own?.task===d.task.trim())applyReqData(d,own)}catch{}
 }
 // The checklist also has its own key, and that one counts. A tab opened before the checklist existed writes the
 // whole draft without the list, or with an old one, but never touches this key. An empty object means: no list.
@@ -702,10 +706,8 @@ function storedReqs(i,x){
 function writeReqs(i){
  const k=reqKey(i),was=localStorage.getItem(k),{reqs,reqTask}=drafts[i],used=Array.isArray(reqs),saved=readKey(draftKey(i))
  if(!used&&was===null&&!Array.isArray(saved?.reqs))return ()=>{}
- // The assignment was emptied in an earlier version, perhaps only while it is being edited. The list waits for it,
- // unless the whole draft is gone.
- if(!used&&!drafts[i].task.trim()&&drafts[i].txt.trim()&&saved&&!(saved.task||'').trim()&&readKey(k)?.task)return ()=>{}
- const now=JSON.stringify(used?{reqs,reqTask:reqTask||'',task:drafts[i].task.trim()}:{})
+ const own=readKey(k),sleeps=!used&&Array.isArray(own?.reqs)&&saved&&!Array.isArray(storedReqs(i,saved).reqs)
+ const now=JSON.stringify(used?{reqs,reqTask:reqTask||'',task:drafts[i].task.trim()}:sleeps?{...own,asleep:true}:{})
  if(now===was)return ()=>{}
  localStorage.setItem(k,now)
  return ()=>{if(localStorage.getItem(k)!==now)return;if(was===null)localStorage.removeItem(k);else localStorage.setItem(k,was)}
@@ -891,7 +893,7 @@ function insertOther(){
  note('Den anden udgave er sat ind.')
 }
 function dropOther(){const x=shownOther;if(x&&confirm('Vil du slette den anden udgave? Din egen tekst bliver stående.'))removeOther(x)}
-function forget(){clearTimeout(reqBlurTimer);reqEditMode=false;invalidate();Object.assign(d,blank(),{simpleStep:0});delete d.reqs;delete d.reqTask;save()}
+function forget(){clearTimeout(reqBlurTimer);reqEditMode=false;invalidate();Object.assign(d,blank(),{simpleStep:0});delete d.reqs;delete d.reqTask;save();if(!unsaved.has(idx))try{if(readKey(reqKey(idx))?.reqs)localStorage.setItem(reqKey(idx),'{}')}catch{}}
 function note(msg){$('notice').innerText=msg;clearTimeout(timer);timer=setTimeout(()=>$('notice').innerText='',3200)}
 
 // --- Assignment checklist (local rules only, student always decides) ---
@@ -1009,7 +1011,7 @@ function reqAct(action,k=-1){
  }else return
  save();drawOther();refreshReqHosts(focusSel);announceReq(local?msg:'Browseren kan ikke gemme listen lige nu.')
 }
-function classicTaskInput(v){invalidate();d.task=v;save();if(!reqEditMode)refreshReqHosts()}
+function classicTaskInput(v){invalidate();d.task=v;wakeReqs();save();if(!reqEditMode)refreshReqHosts()}
 function menu(){let n=0,h='',g=-1;data.forEach((v,i)=>{if(!v.name.toLowerCase().includes(query.value.toLowerCase().trim()))return
 if(g!==group(i)){g=group(i);h+='<h3>'+groups[g]+'</h3>'}n++;h+='<button class="'+(idx===i?'active':'')+'" onclick="'+(references[i]?'easy.chooseType':'choose')+'('+i+')">'+v.name+(drafts[i]?.txt?.trim()?'<span class="dot">●</span>':'')+'</button>'});$('list').innerHTML=h||'Prøv fx “brev”.';$('count').textContent=n+' af 38'}
 function choose(i){flushReqEdit();aiError='';reqEditMode=false;idx=i;t=data[i];try{pull(i)}catch{}d=drafts[i]??=blank();drawOther();side.classList.remove('open');$('intro').innerHTML='<div class="tag">'+groups[group(i)]+'</div><h1>'+t.name+'</h1><div class="classicGenreIntro"><p><strong>Hvad er det?</strong><br>'+esc(genreIntroductions[t.name][0])+'</p><p><strong>Hvornår bruges den?</strong><br>'+esc(genreIntroductions[t.name][1])+'</p></div>';save();menu();show(0)}
@@ -1520,7 +1522,7 @@ const easy=(()=>{
   taskAtOpen=d.task
   box('Din egen opgave','<label for="ownTask">Sæt opgaven fra din lærer ind her.</label><textarea class="space" id="ownTask" rows="5">'+esc(d.task)+'</textarea><p class="quiet space">Du beholder din tekst. '+(ref()?'Siden laver en tjekliste ud fra opgaven.':'Du får nye råd og sætningsstartere.')+'</p><div class="erow space">'+b('Brug opgaven','setTask(true)','ink')+(ref()?own()?b('Fjern opgaven','setTask(false)','edge'):'':b('Brug øvelsen','setTask(false)','edge'))+'</div>')
  }
- function setTask(on){flushReqEdit();readTabs();if(!on&&(d.task.trim()||$('ownTask').value.trim())&&!confirm('Vil du fjerne din egen opgave'+(Array.isArray(d.reqs)?' og din tjekliste':'')+(ref()?'':' og bruge øvelsen')+'? Det, du har skrevet i kladden, bliver stående.'))return;let q=on?$('ownTask').value.trim():'';if(on&&!q){$('ownTask').focus();return}if(q!==d.task){if(d.task!==taskAtOpen&&d.task.trim())try{const old={txt:d.txt,task:d.task,...(Array.isArray(d.reqs)?{reqs:d.reqs.map(cloneReq),reqTask:d.reqTask||''}:{})};addOther(idx,old);replaced[idx]=old}catch{note('Opgaven er ændret i en anden fane, og browseren har ikke plads til begge. Kopiér din opgave, og luk vinduet for at se den anden.');return}invalidate();d.task=q;d.checks={};if(!q){delete d.reqs;delete d.reqTask;reqEditMode=false}}if(!has(d.txt)){d.free=false;d.parts=['','','','']}pos=0;openWriter()}
+ function setTask(on){flushReqEdit();readTabs();if(!on&&(d.task.trim()||$('ownTask').value.trim())&&!confirm('Vil du fjerne din egen opgave'+(Array.isArray(d.reqs)?' og din tjekliste':'')+(ref()?'':' og bruge øvelsen')+'? Det, du har skrevet i kladden, bliver stående.'))return;let q=on?$('ownTask').value.trim():'';if(on&&!q){$('ownTask').focus();return}if(q!==d.task){if(d.task!==taskAtOpen&&d.task.trim())try{const old={txt:d.txt,task:d.task,...(Array.isArray(d.reqs)?{reqs:d.reqs.map(cloneReq),reqTask:d.reqTask||''}:{})};addOther(idx,old);replaced[idx]=old}catch{note('Opgaven er ændret i en anden fane, og browseren har ikke plads til begge. Kopiér din opgave, og luk vinduet for at se den anden.');return}invalidate();d.task=q;d.checks={};wakeReqs();if(!q){delete d.reqs;delete d.reqTask;reqEditMode=false}}if(!has(d.txt)){d.free=false;d.parts=['','','','']}pos=0;openWriter()}
  function switchMode(){
   flushReqEdit()
   if(d.free&&d.txt!==join()){

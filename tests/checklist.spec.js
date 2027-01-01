@@ -904,3 +904,47 @@ test('choosing a list for a draft without one keeps the list when nothing more c
   await expect(fresh.locator('#simple #draft0')).toHaveValue('Min nye tekst.')
   expect(await fresh.evaluate(() => JSON.stringify({ others: others(), reqs: d.reqs }))).toContain('Mit eget punkt')
 })
+
+const asked = 'Skriv en tekst. Giv to argumenter.'
+const comeBack = {
+  'in the older tab': (page, older) => storeFromOlderTab(older, 2, { task: asked }),
+  'in this version': page => setOwnAssignment(page, asked),
+  'letter by letter in the full guide': async page => {
+    await page.evaluate(() => easy.classic(1))
+    await page.locator('#classic summary', { hasText: 'Brug din egen opgaveformulering' }).click()
+    await page.getByLabel('Din opgave', { exact: true }).pressSequentially(asked)
+    await page.evaluate(() => easy.back())
+  }
+}
+for (const [name, restore] of Object.entries(comeBack)) for (const text of ['', 'Min tekst.'])
+  test('the list waits for the same assignment, typed again ' + name + (text ? ', with a text' : ', without a text'), async ({ context }) => {
+    const older = await openTab(context)
+    const page = await openTab(context)
+    if (text) await page.locator('#draft0').fill(text)
+    await setOwnAssignment(page, asked)
+    await page.locator('#simple [data-req-cb]').nth(1).check()
+    await page.close()
+    await storeFromOlderTab(older, 2, { task: '' })
+    const fresh = await openTab(context)
+    await expect(fresh.locator('#simple .reqRow')).toHaveCount(0)
+    await fresh.evaluate(() => easy.go(2))
+    await restore(fresh, older)
+    await fresh.evaluate(() => easy.go(3))
+    await expect(fresh.locator('#simple [data-req-cb]').nth(1)).toBeChecked()
+    await fresh.reload()
+    await expect(fresh.locator('#simple [data-req-cb]:checked')).toHaveCount(1)
+  })
+
+test('"Start forfra" here also deletes a list that waits for its assignment', async ({ context }) => {
+  const older = await openTab(context)
+  const page = await openTab(context)
+  page.on('dialog', dialog => dialog.accept())
+  await setOwnAssignment(page, asked)
+  await page.locator('#simple [data-req-cb]').first().check()
+  await storeFromOlderTab(older, 2, { task: '' })
+  await expect(page.locator('#simple .reqRow')).toHaveCount(0)
+  await page.evaluate(() => easy.reset())
+  await setOwnAssignment(page, asked)
+  await expect(page.locator('#simple [data-req-cb]')).toHaveCount(2)
+  await expect(page.locator('#simple [data-req-cb]:checked')).toHaveCount(0)
+})
