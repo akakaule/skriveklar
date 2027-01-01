@@ -700,8 +700,11 @@ function storedReqs(i,x){
 // whole draft without the list, or with an old one, but never touches this key. An empty object means: no list.
 // Returns a function that puts the earlier list back, unless another tab has stored a newer one.
 function writeReqs(i){
- const k=reqKey(i),was=localStorage.getItem(k),{reqs,reqTask}=drafts[i],used=Array.isArray(reqs)
- if(!used&&was===null&&!Array.isArray(readKey(draftKey(i))?.reqs))return ()=>{}
+ const k=reqKey(i),was=localStorage.getItem(k),{reqs,reqTask}=drafts[i],used=Array.isArray(reqs),saved=readKey(draftKey(i))
+ if(!used&&was===null&&!Array.isArray(saved?.reqs))return ()=>{}
+ // The assignment was emptied in an earlier version, perhaps only while it is being edited. The list waits for it,
+ // unless the whole draft is gone.
+ if(!used&&!drafts[i].task.trim()&&drafts[i].txt.trim()&&saved&&!(saved.task||'').trim()&&readKey(k)?.task)return ()=>{}
  const now=JSON.stringify(used?{reqs,reqTask:reqTask||'',task:drafts[i].task.trim()}:{})
  if(now===was)return ()=>{}
  localStorage.setItem(k,now)
@@ -854,9 +857,14 @@ function useOtherReqs(){
  const before=JSON.stringify(d)
  invalidate();applyReqData(d,x);if(!d.task.trim()&&x.task.trim())d.task=x.task
  const keep={txt:x.txt,task:x.task,...prevReqs},left=(keep.txt!==d.txt||keep.task!==d.task||Array.isArray(keep.reqs))&&!sameVersion(keep,d)?keep:null
- try{replaceOther(x,left)}catch{const back=JSON.parse(before);Object.assign(d,blank(),back);applyReqData(d,back);note('Browseren har ikke plads til at skifte tjekliste. Begge udgaver er her stadig.');return}
+ const undo=()=>{const back=JSON.parse(before);Object.assign(d,blank(),back);applyReqData(d,back)}
+ const full=()=>note('Browseren har ikke plads til at skifte tjekliste. Begge udgaver er her stadig.')
+ // The chosen version is removed last, when the draft is stored, so no step that fails can lose it.
+ const added=left&&!others().some(y=>sameVersion(y,left))
+ try{if(added)addOther(idx,left)}catch{undo();full();return}
  save()
- if(unsaved.has(idx)){const back=JSON.parse(before);Object.assign(d,blank(),back);applyReqData(d,back);try{if(left)replaceOther(left,x);else addOther(idx,x)}catch{}save();redraw();note('Browseren har ikke plads til at skifte tjekliste. Begge udgaver er her stadig.');return}
+ if(unsaved.has(idx)){undo();if(added)try{replaceOther(left,null)}catch{}save();redraw();full();return}
+ try{replaceOther(x,null)}catch{}
  drawOther();redraw();note('Den anden tjekliste er valgt.')
 }
 function insertOther(){
@@ -1731,7 +1739,7 @@ const easy=(()=>{
   $('printGuideSheet').innerHTML='<header class="printHeader"><p>Skriveklar · Kladdeside</p><h1>'+esc(t.name)+'</h1></header>'+reqHtml+(d.txt.trim()?'<h2>Min tekst</h2><div class="printDraftText">'+esc(d.txt)+'</div>':'')
  }
  // Views that show only guide text. Printing them must not put the student's draft on paper.
- const printsGuide=()=>$('simple').hidden?tab===0||tab===4:screen===(ref()?3:1)
+ const printsGuide=()=>$('simple').hidden?tab===0||tab===4:(ref()?screen!==0:screen===1)
  function preparePrint(mode=printMode){if(mode==='guide'||(mode==='auto'&&printsGuide())||(mode==='auto'&&!d.txt.trim()&&!d.task.trim()&&!Array.isArray(d.reqs)))preparePrintGuide();else preparePrintDraft()}
  window.preparePrint=preparePrint
  const resetPrintMode=()=>{clearTimeout(printResetTimer);printMode='auto';preparePrint('auto')}

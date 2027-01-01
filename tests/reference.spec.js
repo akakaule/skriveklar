@@ -333,3 +333,15 @@ test('the list of text types says which three have the new form', async ({ conte
     await page.evaluate(() => easy.close())
   }
 })
+
+test('printing from Træning prints no draft', async ({ context }) => {
+  const page = await openTab(context)
+  for (const [i, name] of types) {
+    await chooseType(page, i)
+    await page.evaluate(() => easy.writeRef('Jeg er ordblind.'))
+    await nav(page, 'Træning')
+    const text = await page.evaluate(() => { window.dispatchEvent(new Event('beforeprint')); return document.getElementById('printGuideSheet').textContent })
+    expect(text).toContain(name)
+    expect(text).not.toContain('Jeg er ordblind.')
+  }
+})

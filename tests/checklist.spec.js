@@ -834,3 +834,73 @@ test('words in "Ret listen" stay when the other version cannot be put aside', as
   await expect(page.locator('#simple .reqRow')).toHaveText(['Min egen nye linje'])
   await expect(page.locator('#otherVersion')).toContainText('✓ Skriv en tekst')
 })
+
+test('an assignment emptied for a moment in an older tab gets its list back', async ({ context }) => {
+  const older = await openTab(context)
+  const page = await openTab(context)
+  await page.locator('#draft0').fill('Min tekst.')
+  await setOwnAssignment(page, 'Skriv en tekst. Giv to argumenter.')
+  await page.locator('#simple [data-req-cb]').first().check()
+  await page.close()
+
+  await storeFromOlderTab(older, 2, { task: '' })
+  const fresh = await openTab(context)
+  await expect(fresh.locator('#simple .reqRow')).toHaveCount(0)
+  await fresh.locator('#draft1').fill('Mere tekst.')
+  await storeFromOlderTab(older, 2, { task: 'Skriv en tekst. Giv to argumenter.' })
+  await expect(fresh.locator('#simple [data-req-cb]:checked')).toHaveCount(1)
+
+  // A different assignment given here starts with its own list.
+  await storeFromOlderTab(older, 2, { task: '' })
+  await expect(fresh.locator('#simple .reqRow')).toHaveCount(0)
+  await setOwnAssignment(fresh, 'Skriv et brev.')
+  await fresh.reload()
+  await expect(fresh.locator('#simple .reqRow')).toHaveText(['Skriv et brev'])
+})
+
+test('choosing the other list keeps both when the browser store is full', async ({ context }) => {
+  const page = await openTab(context)
+  await page.evaluate(() => {
+    const draft = (txt, done) => ({ txt, task: 'Skriv en tekst.', reqs: [{ text: done, done: true }], reqTask: 'Skriv en tekst.' })
+    const own = draft('Min tekst.', 'Mit punkt')
+    localStorage.setItem('skriv9d2', JSON.stringify({ parts: ['Min tekst.', '', '', ''], free: false, marks: {}, checks: {}, ...own }))
+    localStorage.setItem('skriv9l2', JSON.stringify([draft('Min tekst.', 'Det andet punkt')]))
+  })
+  await page.reload()
+  await page.evaluate(() => {
+    const setItem = Storage.prototype.setItem
+    // Full: nothing may grow, and the draft itself cannot be stored.
+    Storage.prototype.setItem = function (key, value) {
+      if (key === 'skriv9d2' || value.length > (localStorage.getItem(key) || '').length + 200) throw new DOMException('full', 'QuotaExceededError')
+      return setItem.call(this, key, value)
+    }
+  })
+  await page.locator('#otherVersion').getByRole('button', { name: 'Brug den anden tjekliste' }).click()
+  await expect(page.locator('#notice')).toContainText('ikke plads')
+  const fresh = await openTab(context)
+  await expect(fresh.locator('#simple .reqRow')).toHaveText(['Mit punkt'])
+  await expect(fresh.locator('#otherVersion')).toContainText('Det andet punkt')
+  expect(await fresh.evaluate(() => others().length)).toBe(1)
+})
+
+test('choosing a list for a draft without one keeps the list when nothing more can be stored', async ({ context }) => {
+  const page = await openTab(context)
+  await page.evaluate(() => {
+    localStorage.setItem('skriv9d2', JSON.stringify({ parts: ['Min nye tekst.', '', '', ''], txt: 'Min nye tekst.', task: '', free: false, marks: {}, checks: {} }))
+    localStorage.setItem('skriv9l2', JSON.stringify([{ txt: 'Gammel tekst.', task: 'Skriv en tekst.', reqs: [{ text: 'Mit eget punkt', done: true }], reqTask: 'Skriv en tekst.' }]))
+  })
+  await page.reload()
+  await page.evaluate(() => {
+    const setItem = Storage.prototype.setItem
+    let writes = 0
+    // The first version moves, then the store is full.
+    Storage.prototype.setItem = function (key, value) {
+      if (key !== 'skriv9last' && ++writes > 1) throw new DOMException('full', 'QuotaExceededError')
+      return setItem.call(this, key, value)
+    }
+  })
+  await page.locator('#otherVersion').getByRole('button', { name: 'Brug den anden tjekliste' }).click()
+  const fresh = await openTab(context)
+  await expect(fresh.locator('#simple #draft0')).toHaveValue('Min nye tekst.')
+  expect(await fresh.evaluate(() => JSON.stringify({ others: others(), reqs: d.reqs }))).toContain('Mit eget punkt')
+})
