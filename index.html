@@ -798,6 +798,7 @@ for(const i of [...unsaved])try{
  if(content(drafts[i])===baseOf(i)&&pull(i)){unsaved.delete(i);delete replaced[i];if(i===idx)changed=true}
  else writeDraft(i)
 }catch{local=false}
+if(!unsaved.has(idx))delete replaced[idx]
 drawOther()
 if(changed)redraw()
 $('status').innerText=local?'Gemmes automatisk i denne browser · Hent en kopi, før du skifter enhed.':notSaved()
@@ -981,11 +982,13 @@ function commitReqEdit(closeNow=true){
  if(!ta){if(closeNow)reqEditMode=false;return true}
  const raw=ta.value
  if(raw===reqEditOpen){if(closeNow)reqEditMode=false;return true}
- // Without room for the other version, both stay: this one in the tab, the other in the browser. Saving tries again.
- if(reqSig(d)!==reqEditSig&&Array.isArray(d.reqs)){const old={txt:d.txt,task:d.task,reqs:d.reqs.map(cloneReq),reqTask:d.reqTask||''};replaced[idx]=old;try{addOther(idx,old)}catch{}}
+ const other=reqSig(d)!==reqEditSig&&Array.isArray(d.reqs)?aside(idx,d):null
  const old=viewReqs(d),lines=raw.split(/\r?\n/).map(s=>s.trim()).filter(Boolean),used=new Set(),out=new Array(lines.length)
  lines.forEach((text,i)=>{if(old[i]?.text===text){used.add(i);out[i]={text,done:!!old[i].done}}})
  lines.forEach((text,i)=>{if(out[i])return;let hit=old.findIndex((r,j)=>!used.has(j)&&r.text===text&&r.done);if(hit<0)hit=old.findIndex((r,j)=>!used.has(j)&&r.text===text);if(hit>=0){used.add(hit);out[i]={text,done:!!old[hit].done}}else out[i]={text,done:false}})
+ const same=other&&JSON.stringify(other.reqs)===JSON.stringify(out)&&other.reqTask===reqEditTask
+ // Without room for the other version, both stay: this one in the tab, the other in the browser. Saving tries again.
+ if(other&&!same){replaced[idx]=other;try{addOther(idx,other)}catch{}}
  d.reqs=out;d.reqTask=reqEditTask;reqEditOpen=raw;reqEditSig=reqSig(d)
  if(closeNow)reqEditMode=false
  save();drawOther();if(typeof preparePrint==='function')preparePrint()
@@ -1528,7 +1531,7 @@ const easy=(()=>{
   taskAtOpen=d.task
   box('Din egen opgave','<label for="ownTask">Sæt opgaven fra din lærer ind her.</label><textarea class="space" id="ownTask" rows="5">'+esc(d.task)+'</textarea><p class="quiet space">Du beholder din tekst. '+(ref()?'Siden laver en tjekliste ud fra opgaven.':'Du får nye råd og sætningsstartere.')+'</p><div class="erow space">'+b('Brug opgaven','setTask(true)','ink')+(ref()?own()?b('Fjern opgaven','setTask(false)','edge'):'':b('Brug øvelsen','setTask(false)','edge'))+'</div>')
  }
- function setTask(on){flushReqEdit();readTabs();if(!on&&(d.task.trim()||$('ownTask').value.trim())&&!confirm('Vil du fjerne din egen opgave'+(Array.isArray(d.reqs)?' og din tjekliste':'')+(ref()?'':' og bruge øvelsen')+'? Det, du har skrevet i kladden, bliver stående.'))return;let q=on?$('ownTask').value.trim():'';if(on&&!q){$('ownTask').focus();return}if(q!==d.task){if(d.task!==taskAtOpen&&d.task.trim())try{const old={txt:d.txt,task:d.task,...(Array.isArray(d.reqs)?{reqs:d.reqs.map(cloneReq),reqTask:d.reqTask||''}:{})};addOther(idx,old);replaced[idx]=old}catch{note('Opgaven er ændret i en anden fane, og browseren har ikke plads til begge. Kopiér din opgave, og luk vinduet for at se den anden.');return}invalidate();d.task=q;d.checks={};wakeReqs();if(!q){delete d.reqs;delete d.reqTask;reqEditMode=false}}if(!has(d.txt)){d.free=false;d.parts=['','','','']}pos=0;openWriter()}
+ function setTask(on){flushReqEdit();readTabs();if(!on&&(d.task.trim()||$('ownTask').value.trim())&&!confirm('Vil du fjerne din egen opgave'+(Array.isArray(d.reqs)?' og din tjekliste':'')+(ref()?'':' og bruge øvelsen')+'? Det, du har skrevet i kladden, bliver stående.'))return;let q=on?$('ownTask').value.trim():'';if(on&&!q){$('ownTask').focus();return}if(q!==d.task){if(d.task!==taskAtOpen&&d.task.trim())try{const old={txt:d.txt,task:d.task,...(Array.isArray(d.reqs)?{reqs:d.reqs.map(cloneReq),reqTask:d.reqTask||''}:{})};addOther(idx,old);replaced[idx]=aside(idx,old)}catch{note('Opgaven er ændret i en anden fane, og browseren har ikke plads til begge. Kopiér din opgave, og luk vinduet for at se den anden.');return}invalidate();d.task=q;d.checks={};wakeReqs();if(!q){delete d.reqs;delete d.reqTask;reqEditMode=false}}if(!has(d.txt)){d.free=false;d.parts=['','','','']}pos=0;openWriter()}
  function switchMode(){
   flushReqEdit()
   if(d.free&&d.txt!==join()){
