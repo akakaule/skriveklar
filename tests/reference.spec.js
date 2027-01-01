@@ -262,6 +262,9 @@ test('picking a one-page type in the full guide opens its page', async ({ contex
   const page = await openTab(context)
   await chooseType(page, portrait)
   await page.evaluate(() => easy.classic(0))
+  // On a phone the list is closed until the student opens it.
+  const openList = page.getByRole('button', { name: /Vælg teksttype/ })
+  if (await openList.isVisible()) await openList.click()
   await page.locator('#list').getByRole('button', { name: 'Reportage' }).click()
   await expect(page.locator('#classic')).toBeHidden()
   await expect(page.locator('#ework h2').first()).toHaveText(headings[0])
